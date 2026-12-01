@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Alert, Modal, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { faceService, imovelService, localidadeService, producaoService, quarteiraoService, zonaService } from '../../services/api';
-import { addProducaoLocal, listProducaoLocal } from '../../services/producaoLocal';
+import { addProducaoLocal, listProducaoLocal, updateProducaoLocal } from '../../services/producaoLocal';
 import { useTheme } from '../../contexts/ThemeContext';
 import QuarteiraoMapWebView from '../../components/QuarteiraoMapWebView';
 
@@ -39,6 +39,19 @@ const mapCoordinate = (latitude: any, longitude: any) => {
   return Number.isFinite(lat) && Number.isFinite(lng) && lat !== 0 && lng !== 0 ? { lat, lng } : null;
 };
 
+const todayIsoDate = () => {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+};
+
+const isoDateToDisplay = (value: unknown) => {
+  const date = String(value || '').slice(0, 10);
+  const parts = date.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  return parts ? `${parts[3]}/${parts[2]}/${parts[1]}` : '';
+};
+
+const displayTodayDate = () => isoDateToDisplay(todayIsoDate());
+
 const ProducaoInicio: React.FC = () => {
   const { colors } = useTheme();
   const styles = createStyles(colors);
@@ -50,6 +63,8 @@ const ProducaoInicio: React.FC = () => {
   const [quantidade, setQuantidade] = useState('');
   const [valor, setValor] = useState('');
   const [modalVisible, setModalVisible] = useState(false);
+  const [visitsModalVisible, setVisitsModalVisible] = useState(false);
+  const [editingEntryId, setEditingEntryId] = useState<string | null>(null);
   const [entries, setEntries] = useState<any[]>([]);
   const [faces, setFaces] = useState<any[]>([]);
   const [imoveis, setImoveis] = useState<any[]>([]);
@@ -64,7 +79,7 @@ const ProducaoInicio: React.FC = () => {
   const [selectedLocalidade, setSelectedLocalidade] = useState('');
   const [selectedLocalidadeId, setSelectedLocalidadeId] = useState('');
   const [atividade, setAtividade] = useState('');
-  const [dataAtividade, setDataAtividade] = useState('15/09/2026');
+  const [dataAtividade, setDataAtividade] = useState(displayTodayDate);
   const [cicloAno, setCicloAno] = useState('');
   const [tipoAtividade, setTipoAtividade] = useState('');
   const [zonaConcluida, setZonaConcluida] = useState('');
@@ -86,6 +101,7 @@ const ProducaoInicio: React.FC = () => {
   const [adulticidaQtdCarga, setAdulticidaQtdCarga] = useState('0');
   const [selectedFace, setSelectedFace] = useState<any | null>(null);
   const [selectedImovel, setSelectedImovel] = useState<any | null>(null);
+  const todayVisits = entries.filter(entry => String(entry.payload?.data_atividade || entry.createdAt?.slice(0, 10) || '') === todayIsoDate());
 
   const loadProductionOptions = useCallback(async () => {
     setLoadingAtividades(true);
@@ -121,6 +137,115 @@ const ProducaoInicio: React.FC = () => {
     void loadProductionOptions();
     return () => { active = false; };
   }, [loadProductionOptions]);
+
+  const resetForm = () => {
+    setEditingEntryId(null);
+    setSelected(null);
+    setSelectedFace(null);
+    setSelectedImovel(null);
+    setSelectedZona('');
+    setSelectedZonaId('');
+    setSelectedLocalidade('');
+    setSelectedLocalidadeId('');
+    setCultura('');
+    setSafra('');
+    setAreaPlantada('');
+    setQuantidade('');
+    setValor('');
+    setAtividade('');
+    setDataAtividade(displayTodayDate());
+    setCicloAno('');
+    setTipoAtividade('');
+    setZonaConcluida('');
+    setSeq('');
+    setHoraVisita('08:38 PM');
+    setVisita('');
+    setPendencia('');
+    setAmostraInicio('0');
+    setAmostraFim('0');
+    setTubitos('0');
+    setDepositosInspecionados({ a1: '0', a2: '0', b: '0', c: '0', d1: '0', d2: '0', e: '0' });
+    setImovelInspecionado('Sim');
+    setDepositosEliminados('0');
+    setImoveisTratados('0');
+    setLarvicidaTipo('');
+    setLarvicidaQtdCarga('0');
+    setLarvicidaQtdDepositos('0');
+    setAdulticidaTipo('');
+    setAdulticidaQtdCarga('0');
+  };
+
+  const startNewVisit = () => {
+    setActiveDropdown(null);
+    resetForm();
+    setModalVisible(true);
+  };
+
+  const closeVisitForm = () => {
+    setActiveDropdown(null);
+    setModalVisible(false);
+    resetForm();
+  };
+
+  const openVisitForEdit = (entry: any) => {
+    const payload = entry.payload || {};
+    const quadId = String(payload.id_quarteirao ?? entry.quarteiraoId ?? '');
+    const quarteirao = quarteiroes.find(item => String(item.id_quadra ?? item.id_quarteirao ?? item.id) === quadId);
+    if (!quarteirao) {
+      Alert.alert('Editar visita', 'Não foi possível localizar o quarteirão desta visita. Atualize os dados do aplicativo e tente novamente.');
+      return;
+    }
+    const face = faces.find(item => String(item.id_face ?? item.id) === String(payload.id_face ?? '')) || null;
+    const imovel = imoveis.find(item => String(item.id_imovel ?? item.id) === String(payload.id_imovel ?? '')) || null;
+    const zonaId = String(payload.id_zona ?? quarteirao.id_zona ?? '');
+    const localidadeId = String(payload.id_localidade ?? quarteirao.id_localidade ?? '');
+    const zona = zonas.find(item => String(item.id_zona) === zonaId);
+    const localidade = localidades.find(item => String(item.id_localidade) === localidadeId);
+    const activity = opcoesProducao.atividades.find((item: any) => String(item.id_atividade) === String(payload.atividade)) ||
+      opcoesProducao.atividades.find((item: any) => item.nome_atividade === entry.cultura);
+    const inspectedValue = String(payload.imovel_insp ?? '1').toLowerCase();
+
+    setEditingEntryId(entry.id);
+    setSelected(quarteirao);
+    setSelectedFace(face);
+    setSelectedImovel(imovel);
+    setSelectedZonaId(zonaId);
+    setSelectedZona(zona?.nome_zona || quarteirao.nome_zona || '');
+    setSelectedLocalidadeId(localidadeId);
+    setSelectedLocalidade(localidade?.nome_localidade || quarteirao.nome_localidade || '');
+    setCultura(entry.cultura || '');
+    setSafra(entry.safra || '');
+    setAreaPlantada(entry.areaPlantada || '');
+    setQuantidade(entry.quantidade || '');
+    setValor(entry.valor || '');
+    setAtividade(activity?.nome_atividade || entry.cultura || '');
+    setDataAtividade(isoDateToDisplay(payload.data_atividade || entry.createdAt));
+    setCicloAno(String(payload.ciclo_ano ?? entry.safra ?? ''));
+    setTipoAtividade(String(payload.cabecalho_tipo ?? ''));
+    setZonaConcluida(String(payload.cabecalho_zona_concluida ?? ''));
+    setSeq(payload.seq == null ? '' : String(payload.seq));
+    setHoraVisita(String(payload.hora_visita ?? ''));
+    setVisita(String(payload.visita_n_r ?? ''));
+    setPendencia(String(payload.pendencia ?? ''));
+    setAmostraInicio(String(payload.nu_amostra_ini ?? '0'));
+    setAmostraFim(String(payload.nu_amostra_fim ?? '0'));
+    setTubitos(String(payload.qtd_tubitos ?? '0'));
+    setDepositosInspecionados({
+      a1: String(payload.a1 ?? '0'), a2: String(payload.a2 ?? '0'), b: String(payload.b ?? '0'),
+      c: String(payload.c ?? '0'), d1: String(payload.d1 ?? '0'), d2: String(payload.d2 ?? '0'), e: String(payload.e ?? '0'),
+    });
+    setImovelInspecionado(['0', 'não', 'nao'].includes(inspectedValue) ? 'Não' : 'Sim');
+    setDepositosEliminados(String(payload.depositos_eliminados ?? '0'));
+    setImoveisTratados(String(payload.imoveis_tratados ?? '0'));
+    setLarvicidaTipo(String(payload.larvicida_tipo ?? ''));
+    setLarvicidaQtdCarga(String(payload.larvicida_qtd_carga ?? '0'));
+    setLarvicidaQtdDepositos(String(payload.larvicida_qtd_dep_trat ?? '0'));
+    setAdulticidaTipo(String(payload.adulticida_tipo ?? ''));
+    setAdulticidaQtdCarga(String(payload.adulticida_qtd_carga ?? '0'));
+    setActiveDropdown(null);
+    setVisitsModalVisible(false);
+    setModalVisible(true);
+  };
 
   const save = async () => {
     if (!selected || !(atividade.trim() || cultura.trim()) || !(cicloAno.trim() || safra.trim())) {
@@ -176,7 +301,7 @@ const ProducaoInicio: React.FC = () => {
       longitude: mapAnchor?.lng == null ? null : String(mapAnchor.lng),
     };
 
-    await addProducaoLocal({
+    const recordChanges = {
       quarteiraoId: Number(selected.id_quadra),
       quarteiraoNome: selected.nome_quadra || selected.nome || `Quarteirão ${selected.id_quadra}`,
       cultura: atividade.trim() || cultura.trim(),
@@ -185,29 +310,22 @@ const ProducaoInicio: React.FC = () => {
       quantidade,
       valor,
       payload: productionPayload,
-    });
+    };
+    if (editingEntryId) {
+      await updateProducaoLocal(editingEntryId, recordChanges);
+    } else {
+      await addProducaoLocal(recordChanges);
+    }
 
     setEntries(await listProducaoLocal());
-
-    setCultura('');
-    setSafra('');
-    setAreaPlantada('');
-    setQuantidade('');
-    setValor('');
-    setAtividade('');
-    setTipoAtividade('');
-    setZonaConcluida('');
-    setSeq('');
-    setVisita('');
-    setPendencia('');
-    setSelectedFace(null);
-    setSelectedImovel(null);
+    const wasEditing = Boolean(editingEntryId);
+    resetForm();
     setModalVisible(false);
-    Alert.alert('Produção', 'Registro salvo no aparelho. Ele será enviado ao servidor na próxima sincronização.');
+    Alert.alert('Produção', wasEditing ? 'Visita atualizada no aparelho. A alteração será enviada na próxima sincronização.' : 'Registro salvo no aparelho. Ele será enviado ao servidor na próxima sincronização.');
   };
 
   const metrics = [
-    ['VISITAS HOJE', entries.length, 'clipboard', '#3478E5'],
+    ['VISITAS HOJE', todayVisits.length, 'clipboard', '#3478E5'],
     ['NORMAIS', entries.filter(entry => entry.status === 'Normal').length, 'checkmark-circle', '#2EAF68'],
     ['RECUPERADAS', 0, 'refresh', '#249DB5'],
     ['FECHADOS', entries.filter(entry => entry.status === 'Fechado').length, 'lock-closed', '#E58A19'],
@@ -395,7 +513,7 @@ const ProducaoInicio: React.FC = () => {
       </View>
 
       <View style={styles.actions}>
-        <TouchableOpacity style={[styles.actionButton, { backgroundColor: '#13A9E3' }]} onPress={() => setModalVisible(true)}>
+        <TouchableOpacity style={[styles.actionButton, { backgroundColor: '#13A9E3' }]} onPress={startNewVisit}>
           <Ionicons name="add-circle" size={20} color="#fff" /><Text style={styles.actionText}>Inserir Nova Atividade</Text>
         </TouchableOpacity>
         <TouchableOpacity style={[styles.actionButton, { backgroundColor: '#E5242B' }]} onPress={() => Alert.alert('PDF', 'O PDF será disponibilizado após a sincronização dos registros.')}>
@@ -404,7 +522,12 @@ const ProducaoInicio: React.FC = () => {
       </View>
 
       <View style={styles.metricsGrid}>
-        {metrics.map(([label, value, icon, color]) => <View key={label} style={[styles.metricCard, { backgroundColor: colors.card, borderColor: colors.border }]}><View><Text style={[styles.metricLabel, { color: colors.textSecondary }]}>{label}</Text><Text style={[styles.metricValue, { color: colors.text }]}>{value}</Text></View><Ionicons name={icon as any} size={29} color={color} /></View>)}
+        {metrics.map(([label, value, icon, color]) => {
+          const content = <><View><Text style={[styles.metricLabel, { color: colors.textSecondary }]}>{label}</Text><Text style={[styles.metricValue, { color: colors.text }]}>{value}</Text></View><Ionicons name={icon as any} size={29} color={color} /></>;
+          return label === 'VISITAS HOJE'
+            ? <TouchableOpacity key={label} accessibilityRole="button" onPress={() => setVisitsModalVisible(true)} style={[styles.metricCard, { backgroundColor: colors.card, borderColor: colors.border }]}>{content}</TouchableOpacity>
+            : <View key={label} style={[styles.metricCard, { backgroundColor: colors.card, borderColor: colors.border }]}>{content}</View>;
+        })}
       </View>
 
       <View style={[styles.section, { backgroundColor: colors.card, borderColor: colors.border }]}>
@@ -423,12 +546,41 @@ const ProducaoInicio: React.FC = () => {
         <View style={styles.metricsGrid}>{deposits.map(([label, value, color, icon]) => <View key={label} style={[styles.metricCard, styles.depositCard, { backgroundColor: colors.card, borderColor: colors.border }]}><View><Text style={[styles.metricLabel, { color: colors.textSecondary }]}>{label}</Text><Text style={[styles.metricValue, { color: colors.text }]}>{value}</Text></View><Ionicons name={icon as any} size={29} color={color} /></View>)}</View>
       </View>
 
-      <Modal visible={modalVisible} transparent animationType="slide" onRequestClose={() => setModalVisible(false)}>
+      <Modal visible={visitsModalVisible} transparent animationType="fade" onRequestClose={() => setVisitsModalVisible(false)}>
+        <View style={styles.dropdownOverlay}>
+          <View style={[styles.dropdownModal, styles.visitsModal, { backgroundColor: colors.card }]}>
+            <View style={styles.dropdownHeader}>
+              <Text style={[styles.dropdownTitle, { color: colors.text }]}>Visitas feitas hoje</Text>
+              <TouchableOpacity onPress={() => setVisitsModalVisible(false)}><Ionicons name="close" size={22} color={colors.text} /></TouchableOpacity>
+            </View>
+            <ScrollView keyboardShouldPersistTaps="handled">
+              {todayVisits.length === 0
+                ? <Text style={[styles.dropdownEmpty, { color: colors.textSecondary }]}>Nenhuma visita registrada hoje.</Text>
+                : todayVisits.map(entry => {
+                  const payload = entry.payload || {};
+                  const property = imoveis.find(item => String(item.id_imovel ?? item.id) === String(payload.id_imovel ?? ''));
+                  return <View key={entry.id} style={[styles.visitItem, { borderBottomColor: colors.border }]}>
+                    <View style={styles.visitDetails}>
+                      <Text style={[styles.visitTitle, { color: colors.text }]}>{entry.cultura || 'Visita'}{entry.safra ? ` · ${entry.safra}` : ''}</Text>
+                      <Text style={[styles.visitText, { color: colors.textSecondary }]}>{entry.quarteiraoNome}{property ? ` · ${formatImovelLabel(property)}` : payload.id_imovel ? ` · Imóvel #${payload.id_imovel}` : ''}</Text>
+                      <Text style={[styles.visitText, { color: colors.textSecondary }]}>{payload.hora_visita || 'Horário não informado'}{payload.visita_n_r ? ` · ${payload.visita_n_r}` : ''}</Text>
+                    </View>
+                    <TouchableOpacity style={styles.editVisitButton} onPress={() => openVisitForEdit(entry)}>
+                      <Ionicons name="create-outline" size={17} color={colors.primary} /><Text style={[styles.editVisitText, { color: colors.primary }]}>Editar</Text>
+                    </TouchableOpacity>
+                  </View>;
+                })}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
+
+      <Modal visible={modalVisible} transparent animationType="slide" onRequestClose={closeVisitForm}>
         <View style={styles.modalOverlay}>
           <View style={[styles.activityModal, { backgroundColor: colors.card }]}>
             <View style={styles.activityHeader}>
-              <Text style={styles.activityTitle}>Adicionar Atividade -</Text>
-              <TouchableOpacity onPress={() => setModalVisible(false)}><Ionicons name="close" size={25} color={colors.onPrimary} /></TouchableOpacity>
+              <Text style={styles.activityTitle}>{editingEntryId ? 'Editar Visita' : 'Adicionar Atividade'}</Text>
+              <TouchableOpacity onPress={closeVisitForm}><Ionicons name="close" size={25} color={colors.onPrimary} /></TouchableOpacity>
             </View>
             <ScrollView contentContainerStyle={[styles.activityBody, { backgroundColor: colors.card }]} keyboardShouldPersistTaps="handled">
               <View style={styles.fieldGrid}>
@@ -495,7 +647,7 @@ const ProducaoInicio: React.FC = () => {
                 <QuarteiraoMapWebView key={mapKey} initialPolygon={mapInitialPolygon} initialCenter={mapAnchor || { lat: -8.3797, lng: -35.4508 }} interactive={false} height={280} />
               </View>
             </ScrollView>
-            <View style={styles.activityFooter}><TouchableOpacity style={styles.cancelActivity} onPress={() => setModalVisible(false)}><Text style={styles.cancelText}>Cancelar</Text></TouchableOpacity><TouchableOpacity style={styles.saveActivity} onPress={save}><Ionicons name="save" size={17} color={colors.onPrimary} /><Text style={styles.saveText}>Salvar</Text></TouchableOpacity></View>
+            <View style={styles.activityFooter}><TouchableOpacity style={styles.cancelActivity} onPress={closeVisitForm}><Text style={styles.cancelText}>Cancelar</Text></TouchableOpacity><TouchableOpacity style={styles.saveActivity} onPress={save}><Ionicons name="save" size={17} color={colors.onPrimary} /><Text style={styles.saveText}>Salvar</Text></TouchableOpacity></View>
           </View>
         </View>
       </Modal>
@@ -595,6 +747,13 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) => StyleShe
   saveText: { color: colors.onPrimary, fontSize: 16, fontWeight: '700' },
   dropdownOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,.45)', justifyContent: 'center', padding: 22 },
   dropdownModal: { maxHeight: '70%', borderRadius: 14, overflow: 'hidden' },
+  visitsModal: { maxHeight: '82%' },
+  visitItem: { minHeight: 78, paddingHorizontal: 16, paddingVertical: 12, flexDirection: 'row', alignItems: 'center', gap: 12, borderBottomWidth: 1 },
+  visitDetails: { flex: 1, gap: 4 },
+  visitTitle: { fontSize: 15, fontWeight: '700' },
+  visitText: { fontSize: 13 },
+  editVisitButton: { minHeight: 40, paddingHorizontal: 10, flexDirection: 'row', alignItems: 'center', gap: 4 },
+  editVisitText: { fontSize: 14, fontWeight: '700' },
   dropdownHeader: { minHeight: 54, paddingHorizontal: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderBottomWidth: 1, borderBottomColor: colors.border },
   dropdownTitle: { fontSize: 18, fontWeight: '800' },
   dropdownScroll: { flexGrow: 0 },

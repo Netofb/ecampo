@@ -118,7 +118,8 @@ export const SyncService = {
           body: JSON.stringify({
             op_id: `producao-${entry.id}`,
             entity: 'producao',
-            op: 'create',
+            op: entry.serverId ? 'update' : 'create',
+            server_id: entry.serverId ?? null,
             payload,
           }),
         });

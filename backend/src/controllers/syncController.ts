@@ -43,9 +43,14 @@ export const syncPush = async (req: Request, res: Response) => {
     }
 
     if (entity === 'producao') {
-      if (op !== 'create') return res.status(400).json({ status: 'error', message: 'Operação de atividade inválida' });
+      if (!['create', 'update'].includes(op)) return res.status(400).json({ status: 'error', message: 'Operação de produção inválida' });
+      if (op === 'update' && !server_id) return res.status(400).json({ status: 'error', message: 'Identificador da produção é obrigatório para editar' });
       if (!payload?.id_quarteirao || !payload?.atividade || !payload?.data_atividade || !payload?.ciclo_ano) {
         return res.status(400).json({ status: 'error', message: 'Quarteirão, atividade, data e ciclo/ano são obrigatórios' });
+      }
+      if (op === 'update') {
+        const existingProduction = await db('producao').where({ id_producao: server_id, id_usuario: userId }).first();
+        if (!existingProduction) return res.status(404).json({ status: 'error', message: 'Produção não encontrada para edição' });
       }
       if (!/^\d{4}-\d{2}-\d{2}$/.test(String(payload.data_atividade))) {
         return res.status(400).json({ status: 'error', message: 'Data da atividade inválida' });
@@ -108,6 +113,10 @@ export const syncPush = async (req: Request, res: Response) => {
         longitude: payload.longitude ?? null,
         id_localidade: payload.id_localidade == null ? quarteirao.id_localidade ?? null : Number(payload.id_localidade),
       };
+      if (op === 'update') {
+        await db('producao').where({ id_producao: server_id, id_usuario: userId }).update(productionData);
+        return res.json({ status: 'applied', server_id });
+      }
       const [production] = await db('producao').insert(productionData).returning('id_producao');
       return res.json({ status: 'applied', server_id: production.id_producao ?? production });
     }

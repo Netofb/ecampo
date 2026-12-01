@@ -42,6 +42,21 @@ export async function addProducaoLocal(entry: Omit<ProducaoLocal, 'id' | 'create
   return record;
 }
 
+export async function updateProducaoLocal(id: string, changes: Pick<ProducaoLocal, 'quarteiraoId' | 'quarteiraoNome' | 'cultura' | 'safra' | 'payload'>) {
+  const current = await listProducaoLocal();
+  const existing = current.find(entry => entry.id === id);
+  if (!existing) throw new Error('Visita não encontrada neste aparelho. Atualize a lista e tente novamente.');
+  const updated: ProducaoLocal = {
+    ...existing,
+    ...changes,
+    syncStatus: 'pending',
+    syncError: undefined,
+  };
+  await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(current.map(entry => entry.id === id ? updated : entry)));
+  await addAuditoriaLocal({ entidade: 'producao', acao: 'update', referencia: id, resumo: `Visita atualizada: ${updated.cultura} no ${updated.quarteiraoNome}` });
+  return updated;
+}
+
 export async function updateProducaoLocalSync(id: string, updates: Partial<Pick<ProducaoLocal, 'syncStatus' | 'syncError' | 'serverId'>>) {
   const current = await listProducaoLocal();
   const updated = current.map(entry => entry.id === id ? { ...entry, ...updates } : entry);
