@@ -51,8 +51,8 @@ const SyncInitialScreen: React.FC = () => {
       setProgress('Preparando os dados locais...');
       await openDatabase();
 
-      setProgress('Baixando dados do servidor. Mantenha o aparelho conectado à rede...');
-      await SyncService.sync();
+      setProgress('Baixando os cadastros do banco de dados. Mantenha o aparelho conectado à rede...');
+      await SyncService.downloadReferenceData();
       if (mounted.current) completeSync();
     } catch (error: any) {
       if (error?.name === 'SyncAuthenticationError') {
@@ -60,7 +60,7 @@ const SyncInitialScreen: React.FC = () => {
         return;
       }
       if (mounted.current) {
-        setError(error?.message || 'Não foi possível baixar os dados.');
+        setError(error?.message || 'Não foi possível baixar os cadastros.');
         setProgress('A sincronização será tentada novamente automaticamente.');
         retryTimer.current = setTimeout(() => {
           retryTimer.current = null;
@@ -97,11 +97,11 @@ const SyncInitialScreen: React.FC = () => {
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
       <Ionicons name={online ? 'cloud-download-outline' : 'cloud-offline-outline'} size={80} color={colors.primary} />
-      <Text style={[styles.title, { color: colors.text }]}>{online ? 'Baixando dados' : 'Conecte-se à rede'}</Text>
+      <Text style={[styles.title, { color: colors.text }]}>{online ? 'Baixando cadastros' : 'Conecte-se à rede'}</Text>
       <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
         {online
-          ? 'O aplicativo está atualizando os dados automaticamente. Mantenha a conexão com a internet até terminar.'
-          : 'O aplicativo começará a baixar os dados assim que detectar uma conexão com a internet.'}
+          ? 'O aplicativo está baixando os dados cadastrados no banco. Mantenha a conexão com a internet até terminar.'
+          : 'O aplicativo começará a baixar os cadastros assim que detectar uma conexão com a internet.'}
       </Text>
 
       <View style={styles.loadingContainer}>

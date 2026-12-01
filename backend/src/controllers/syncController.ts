@@ -253,3 +253,67 @@ export const syncPull = async (req: Request, res: Response) => {
     res.status(500).json({ error: error.message });
   }
 };
+
+export const syncPullReferenceData = async (req: Request, res: Response) => {
+  try {
+    const userId = (req as any).userId;
+    const [zonas, localidades, quarteiroes, faces, imoveis] = await Promise.all([
+      db('tb_zonas').where('id_usuario', userId).orderBy('nome_zona', 'asc'),
+      db('tb_localidades').where('id_usuario', userId).orderBy('nome_localidade', 'asc'),
+      db('tb_quarteiroes as q')
+        .leftJoin('tb_localidades as l', 'q.id_localidade', 'l.id_localidade')
+        .leftJoin('tb_zonas as z', 'q.id_zona', 'z.id_zona')
+        .where('q.id_usuario', userId)
+        .select('q.*', 'l.nome_localidade', 'z.nome_zona')
+        .orderBy('q.id_quadra', 'asc'),
+      db('tb_faces as f')
+        .leftJoin('tb_quarteiroes as q', 'f.id_quarteirao', 'q.id_quadra')
+        .where('f.id_usuario', userId)
+        .select('f.*', 'q.nome_quadra', 'q.numero_quadra')
+        .orderBy('f.id_face', 'asc'),
+      db('tb_imoveis as i')
+        .leftJoin('tb_faces as f', 'i.id_face', 'f.id_face')
+        .leftJoin('tb_quarteiroes as q', 'f.id_quarteirao', 'q.id_quadra')
+        .where('i.id_usuario', userId)
+        .select(
+          'i.*',
+          'f.numero_face',
+          'f.latitude as face_latitude',
+          'f.longitude as face_longitude',
+          'q.nome_quadra',
+          'q.numero_quadra',
+          'q.latitude_quadra as quarteirao_latitude',
+          'q.longitude_quadra as quarteirao_longitude'
+        )
+        .orderBy('i.id_imovel', 'asc'),
+    ]);
+
+    return res.json({ zonas, localidades, quarteiroes, faces, imoveis });
+  } catch (error: any) {
+    console.error('Sync reference pull error:', error);
+    return res.status(500).json({ error: error.message || 'Não foi possível baixar os cadastros' });
+  }
+};
+
+export const syncPullProductions = async (req: Request, res: Response) => {
+  try {
+    const userId = (req as any).userId;
+    const afterId = Math.max(0, Number.parseInt(String(req.query.after || '0'), 10) || 0);
+    const limit = Math.min(500, Math.max(1, Number.parseInt(String(req.query.limit || '100'), 10) || 100));
+    const query = db('producao as p')
+      .leftJoin('tb_atividades as a', db.raw("a.id_atividade::text = TRIM(p.atividade::text) AND TRIM(a.ibge_atividade::text) = TRIM(p.ibge_producao::text)"))
+      .leftJoin('tb_quarteiroes as q', db.raw("q.id_quadra = p.id_quarteirao AND TRIM(q.ibge_quadra::text) = TRIM(p.ibge_producao::text)"))
+      .where('p.id_usuario', userId)
+      .where('p.id_producao', '>', afterId)
+      .whereRaw("LOWER(TRIM(p.status::text)) = 'ativo'")
+      .select('p.*', 'a.nome_atividade', 'q.nome_quadra', 'q.numero_quadra')
+      .orderBy('p.id_producao', 'asc')
+      .limit(limit);
+    const productions = await query;
+    const cursor = productions.length ? productions[productions.length - 1].id_producao : afterId;
+    return res.json({ productions, cursor });
+  } catch (error: any) {
+    console.error('Sync production pull error:', error);
+    return res.status(500).json({ error: error.message || 'Não foi possível baixar as produções' });
+  }
+};

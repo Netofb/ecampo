@@ -28,7 +28,7 @@ const ProducaoHistorico: React.FC = () => {
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={load} />}
     >
       <Text style={[styles.title, { color: colors.text }]}>Histórico de produção</Text>
-      <Text style={[styles.subtitle, { color: colors.textSecondary }]}>Registros de atividade salvos neste aparelho e seu estado de envio.</Text>
+      <Text style={[styles.subtitle, { color: colors.textSecondary }]}>Produções registradas neste aparelho ou baixadas do banco de dados.</Text>
       {entries.length === 0 ? (
         <Text style={[styles.empty, { color: colors.textSecondary }]}>Nenhum registro local.</Text>
       ) : (

@@ -33,7 +33,7 @@ export default function SyncResultModal({
       >
         <View style={{ backgroundColor: "#fff", borderRadius: 16, padding: 16 }}>
           <Text style={{ fontSize: 18, fontWeight: "800", marginBottom: 10 }}>
-            Sincronização concluída
+            Produções sincronizadas
           </Text>
 
           <View style={{ gap: 10 }}>
@@ -41,14 +41,14 @@ export default function SyncResultModal({
             <View style={{ flexDirection: 'row', alignItems: 'center' }}>
                <Ionicons name="checkmark-circle" size={18} color="#4CAF50" style={{ marginRight: 8 }} />
                 <Text>
-                {' '}Enviados: <Text style={{ fontWeight: "700" }}>{pushedSuccess}</Text>
+                {' '}Produções enviadas: <Text style={{ fontWeight: "700" }}>{pushedSuccess}</Text>
                 </Text>
             </View>
 
             <View style={{ flexDirection: 'row', alignItems: 'center' }}>
                 <Ionicons name="download-outline" size={18} color="#1c5cf1" style={{ marginRight: 8 }} />
                 <Text>
-                Baixados: <Text style={{ fontWeight: "800" }}>{pulled}</Text>
+                Produções baixadas: <Text style={{ fontWeight: "800" }}>{pulled}</Text>
                 </Text>
             </View>
 

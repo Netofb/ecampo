@@ -2,6 +2,7 @@
 import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
+import { readReferenceCache, saveReferenceCache, type ReferenceCacheKey } from './syncCache';
 
 
 const API_BASE_URL = process.env.EXPO_PUBLIC_API_URL || 'https://ecampo.onrender.com/api';
@@ -146,6 +147,23 @@ class AuthService {
   }
 }
 
+async function fetchReferenceList(url: string, name: ReferenceCacheKey, auth: AuthService) {
+  const userId = auth.getUserId() || 'default';
+  try {
+    const request = () => fetch(url, { method: 'GET', headers: auth.getAuthHeaders() });
+    let response = await request();
+    if (response.status === 401 && await auth.refreshSession()) response = await request();
+    if (!response.ok) throw new Error(`Falha ao consultar ${name} (${response.status})`);
+    const data = await response.json();
+    await saveReferenceCache(name, data, userId);
+    return data;
+  } catch (error) {
+    const cached = await readReferenceCache<any[]>(name, userId);
+    if (cached !== null) return cached;
+    throw error;
+  }
+}
+
 class QuarteiraoService {
   private authService: AuthService;
 
@@ -154,24 +172,7 @@ class QuarteiraoService {
   }
 
   async list() {
-    try {
-      const request = () => fetch(`${API_BASE_URL}/quarteiroes`, {
-        method: 'GET',
-        headers: this.authService.getAuthHeaders(),
-      });
-      let response = await request();
-      if (response.status === 401 && await this.authService.refreshSession()) response = await request();
-
-      if (!response.ok) {
-        const details = await response.text();
-        throw new Error(`Quarteirões (${response.status}): ${details || 'resposta inválida do servidor'}`);
-      }
-
-      return await response.json();
-    } catch (error) {
-      console.error('Quarteirão list error:', error);
-      throw error;
-    }
+    return fetchReferenceList(`${API_BASE_URL}/quarteiroes`, 'quarteiroes', this.authService);
   }
 
   async map() {
@@ -252,23 +253,7 @@ class FaceService {
   }
 
   async list() {
-    try {
-      const request = () => fetch(`${API_BASE_URL}/faces`, {
-        method: 'GET',
-        headers: this.authService.getAuthHeaders(),
-      });
-      let response = await request();
-      if (response.status === 401 && await this.authService.refreshSession()) response = await request();
-
-      if (!response.ok) {
-        const details = await response.text();
-        throw new Error(`Faces (${response.status}): ${details || 'resposta inválida do servidor'}`);
-      }
-
-      return await response.json();
-    } catch (error) {
-      throw error;
-    }
+    return fetchReferenceList(`${API_BASE_URL}/faces`, 'faces', this.authService);
   }
 
   async create(data: any) {
@@ -356,23 +341,7 @@ class ImovelService {
   }
 
   async list() {
-    try {
-      const request = () => fetch(`${API_BASE_URL}/imoveis`, {
-        method: 'GET',
-        headers: this.authService.getAuthHeaders(),
-      });
-      let response = await request();
-      if (response.status === 401 && await this.authService.refreshSession()) response = await request();
-
-      if (!response.ok) {
-        const details = await response.text();
-        throw new Error(`Imóveis (${response.status}): ${details || 'resposta inválida do servidor'}`);
-      }
-
-      return await response.json();
-    } catch (error) {
-      throw error;
-    }
+    return fetchReferenceList(`${API_BASE_URL}/imoveis`, 'imoveis', this.authService);
   }
 
   async create(data: any) {
@@ -458,20 +427,7 @@ class LocalidadeService {
   }
 
   async list() {
-    try {
-      const response = await fetch(`${API_BASE_URL}/localidades`, {
-        method: 'GET',
-        headers: this.authService.getAuthHeaders(),
-      });
-
-      if (!response.ok) {
-        throw new Error('Failed to fetch localidades');
-      }
-
-      return await response.json();
-    } catch (error) {
-      throw error;
-    }
+    return fetchReferenceList(`${API_BASE_URL}/localidades`, 'localidades', this.authService);
   }
 
   async create(data: any) {
@@ -502,68 +458,59 @@ class ZonaService {
   }
 
   async list() {
-    try {
-      const response = await fetch(`${API_BASE_URL}/localidades/zonas`, {
-        method: 'GET',
-        headers: this.authService.getAuthHeaders(),
-      });
-
-      if (!response.ok) {
-        throw new Error('Failed to fetch zonas');
-      }
-
-      return await response.json();
-    } catch (error) {
-      throw error;
-    }
+    return fetchReferenceList(`${API_BASE_URL}/localidades/zonas`, 'zonas', this.authService);
   }
 }
 
 class ProducaoService {
   async getOpcoes() {
-    const request = () => fetch(`${API_BASE_URL}/producao/opcoes`, {
-      method: 'GET',
-      headers: authService.getAuthHeaders(),
-    });
-    let response = await request();
-    if (response.status === 401 && await authService.refreshSession()) response = await request();
+    const userId = authService.getUserId() || 'default';
+    try {
+      const request = () => fetch(`${API_BASE_URL}/producao/opcoes`, {
+        method: 'GET',
+        headers: authService.getAuthHeaders(),
+      });
+      let response = await request();
+      if (response.status === 401 && await authService.refreshSession()) response = await request();
 
-    if (!response.ok) {
-      if (response.status === 404) {
-        throw new Error('O servidor ainda não tem a rota de opções de produção. Publique a atualização do backend e tente novamente.');
+      if (!response.ok) {
+        if (response.status === 404) {
+          throw new Error('O servidor ainda não tem a rota de opções de produção. Publique a atualização do backend e tente novamente.');
+        }
+        let detail = '';
+        try {
+          const body = await response.json();
+          detail = body.error || body.message || '';
+        } catch {
+          // Resposta sem JSON: mantém o status HTTP para diagnóstico.
+        }
+        throw new Error(`Não foi possível carregar as opções de produção (${response.status})${detail ? `: ${detail}` : ''}`);
       }
-      let detail = '';
-      try {
-        const body = await response.json();
-        detail = body.error || body.message || '';
-      } catch {
-        // Resposta sem JSON: mantém o status HTTP para diagnóstico.
-      }
-      throw new Error(`Não foi possível carregar as opções de produção (${response.status})${detail ? `: ${detail}` : ''}`);
+
+      const options = await response.json();
+      const rawActivities = Array.isArray(options)
+        ? options
+        : options?.atividades ?? options?.activities ?? options?.data?.atividades ?? [];
+      const atividades = Array.isArray(rawActivities)
+        ? rawActivities.map((activity: any, index: number) => {
+            if (typeof activity === 'string') return { id_atividade: activity, nome_atividade: activity };
+            const nome = activity?.nome_atividade ?? activity?.nome ?? activity?.atividade ?? activity?.label;
+            if (!nome) return null;
+            return {
+              ...activity,
+              id_atividade: activity.id_atividade ?? activity.co_atividade ?? activity.id ?? index,
+              nome_atividade: String(nome),
+            };
+          }).filter(Boolean)
+        : [];
+      const normalized = { ...(Array.isArray(options) ? {} : options), atividades };
+      await saveReferenceCache('producaoOpcoes', normalized, userId);
+      return normalized;
+    } catch (error) {
+      const cached = await readReferenceCache<any>('producaoOpcoes', userId);
+      if (cached) return cached;
+      throw error;
     }
-
-    const options = await response.json();
-    const rawActivities = Array.isArray(options)
-      ? options
-      : options?.atividades ?? options?.activities ?? options?.data?.atividades ?? [];
-    const atividades = Array.isArray(rawActivities)
-      ? rawActivities.map((activity: any, index: number) => {
-          if (typeof activity === 'string') {
-            return { id_atividade: activity, nome_atividade: activity };
-          }
-          const nome = activity?.nome_atividade ?? activity?.nome ?? activity?.atividade ?? activity?.label;
-          if (!nome) return null;
-          return {
-            ...activity,
-            id_atividade: activity.id_atividade ?? activity.co_atividade ?? activity.id ?? index,
-            nome_atividade: String(nome),
-          };
-        }).filter(Boolean)
-      : [];
-    return {
-      ...(Array.isArray(options) ? {} : options),
-      atividades,
-    };
   }
 
   async getRelatorio(filters: Record<string, string>) {

@@ -177,14 +177,7 @@ const HomeScreen: React.FC = () => {
       if (!reconnected || autoSyncInProgress.current || manualSyncInProgress.current) return;
       autoSyncInProgress.current = true;
       try {
-        const result = await SyncService.sync();
-        setSyncModalData({
-          pushedSuccess: result.pushed.success,
-          pulled: result.pulled,
-          pushedConflicts: result.pushed.conflicts,
-          pushedErrors: result.pushed.errors,
-        });
-        setSyncModalVisible(true);
+        await SyncService.downloadReferenceData();
         await loadSyncStatus();
       } catch {
         // A conexão recém-restaurada pode ainda não estar pronta; a próxima tentativa manual continua disponível.
