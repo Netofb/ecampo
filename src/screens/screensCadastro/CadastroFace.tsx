@@ -8,7 +8,6 @@ import {
   TextInput,
   Modal,
   Alert,
-  SafeAreaView,
   StatusBar,
   RefreshControl,
   KeyboardAvoidingView,
@@ -17,6 +16,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useNavigation } from '@react-navigation/native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { faceService, quarteiraoService, authService } from '../../services/api';
 import { addFaceLocal, listFacesLocais, updateFaceLocal } from '../../services/faceLocal';
 import FacesMapWebView from '../../components/FacesMapWebView';
@@ -41,6 +41,7 @@ const CadastroFace: React.FC = () => {
   const PAGE_SIZE = 20;
   const navigation = useNavigation();
   const { colors, isDark } = useTheme();
+  const insets = useSafeAreaInsets();
   const [modalVisible, setModalVisible] = useState(false);
   const [editando, setEditando] = useState(false);
   const [faceEditando, setFaceEditando] = useState<Face | null>(null);
@@ -376,12 +377,18 @@ const CadastroFace: React.FC = () => {
   };
 
   return (
-    <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
+    <View style={[styles.container, {
+      paddingTop: Math.max(insets.top, StatusBar.currentHeight ?? 0) + 8,
+      paddingLeft: insets.left,
+      paddingRight: insets.right,
+      backgroundColor: colors.background,
+    }]}>
       <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} backgroundColor={colors.background} />
       
       <View style={[styles.header, { backgroundColor: colors.card, borderBottomColor: colors.border }]}>
         <TouchableOpacity 
           style={styles.backButton}
+          hitSlop={8}
           onPress={() => navigation.goBack()}
         >
           <Ionicons name="arrow-back" size={24} color={colors.text} />
@@ -587,7 +594,7 @@ const CadastroFace: React.FC = () => {
           </View>
         </View>
       </Modal>
-    </SafeAreaView>
+    </View>
   );
 };
 

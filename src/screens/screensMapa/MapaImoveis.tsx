@@ -1,9 +1,10 @@
 import React, { useCallback, useMemo, useRef, useState, useEffect } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { ActivityIndicator, Alert, SafeAreaView, Text, TouchableOpacity, View, Linking } from 'react-native';
+import { ActivityIndicator, Alert, StatusBar, Text, TouchableOpacity, View, Linking } from 'react-native';
 import { WebView } from 'react-native-webview';
 import type { WebViewMessageEvent } from 'react-native-webview';
 import { useNavigation } from '@react-navigation/native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../../contexts/ThemeContext';
 import { imovelService } from '../../services/api';
 import { Ionicons } from '@expo/vector-icons';
@@ -198,6 +199,7 @@ const MapaImoveis: React.FC = () => {
   const CACHE_KEY = '@ecampo/mapa-imoveis';
   const navigation = useNavigation();
   const { colors, isDark } = useTheme();
+  const insets = useSafeAreaInsets();
   const webRef = useRef<WebView>(null);
   const [loading, setLoading] = useState(true);
   const [geo, setGeo] = useState<FeatureCollection | null>(null);
@@ -269,11 +271,19 @@ const MapaImoveis: React.FC = () => {
   }, []);
 
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }}>
+    <View
+      style={{
+        flex: 1,
+        paddingTop: Math.max(insets.top, StatusBar.currentHeight ?? 0) + 8,
+        paddingLeft: insets.left,
+        paddingRight: insets.right,
+        backgroundColor: colors.background,
+      }}
+    >
       <View
         style={{
+          minHeight: 56,
           paddingHorizontal: 16,
-          paddingVertical: 12,
           flexDirection: 'row',
           alignItems: 'center',
           justifyContent: 'space-between',
@@ -282,22 +292,28 @@ const MapaImoveis: React.FC = () => {
           borderBottomColor: colors.border,
         }}
       >
-        <TouchableOpacity onPress={() => navigation.goBack()} style={{ padding: 8 }}>
-          <Text style={{ fontSize: 24, color: colors.text }}>←</Text>
+        <TouchableOpacity
+          onPress={() => navigation.goBack()}
+          hitSlop={8}
+          style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}
+        >
+          <Ionicons name="arrow-back" size={22} color={colors.text} />
         </TouchableOpacity>
 
-        <View style={{ flex: 1, marginLeft: 8, display: 'flex', flexDirection: 'row', alignItems: 'center' }}>
+        <View style={{ flex: 1, marginLeft: 8, flexDirection: 'row', alignItems: 'center' }}>
           <Ionicons name="home-outline" size={18} color={colors.location} style={{ marginRight: 15 }} />
-          <Text style={{ fontSize: 18, fontWeight: '800', color: colors.text }}> Mapa de Imóveis</Text>
-          {!!selectedLabel && <Text style={{ marginTop: 4, opacity: 0.8, color: colors.textSecondary }}>{selectedLabel}</Text>}
+          <View style={{ flex: 1, justifyContent: 'center' }}>
+            <Text style={{ fontSize: 18, fontWeight: '800', color: colors.text }} numberOfLines={1}>Mapa de Imóveis</Text>
+            {!!selectedLabel && <Text style={{ fontSize: 11, opacity: 0.8, color: colors.textSecondary }} numberOfLines={1}>{selectedLabel}</Text>}
+          </View>
         </View>
 
         <TouchableOpacity
           onPress={load}
-          style={{ paddingHorizontal: 12, paddingVertical: 8, borderRadius: 10, borderWidth: 1, borderColor: colors.border }}
+          style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 10, borderWidth: 1, borderColor: colors.border }}
           disabled={loading}
         >
-          {loading ? <ActivityIndicator size="small" color={colors.primary} /> : <Ionicons name="sync-outline" size={18} color={colors.location} style={{ marginRight: 8 }} />}
+          {loading ? <ActivityIndicator size="small" color={colors.primary} /> : <Ionicons name="sync-outline" size={18} color={colors.location} />}
         </TouchableOpacity>
       </View>
 
@@ -321,7 +337,7 @@ const MapaImoveis: React.FC = () => {
           />
         )}
       </View>
-    </SafeAreaView>
+    </View>
   );
 };
 

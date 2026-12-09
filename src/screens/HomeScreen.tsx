@@ -15,9 +15,10 @@ import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { authService, getApiUrlForDisplay } from '../services/api';
+import { getProfilePhotoStorageKey } from '../services/profilePhoto';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../navgation/AppNavigator';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../contexts/ThemeContext';
 import { useAuth } from '../contexts/AuthContext';
 import { SyncService } from '../sync/SyncService';
@@ -66,6 +67,7 @@ function formatSyncDate(value: string | null) {
 const HomeScreen: React.FC = () => {
   const navigation = useNavigation();
   const { colors, isDark } = useTheme();
+  const insets = useSafeAreaInsets();
   const { logout } = useAuth();
   const [menuOpen, setMenuOpen] = useState(false);
   const [userName, setUserName] = useState<string>('');
@@ -82,7 +84,7 @@ const HomeScreen: React.FC = () => {
   const manualSyncInProgress = useRef(false);
   const previousNetworkState = useRef<boolean | null>(null);
   const hasSeenNetworkState = useRef(false);
-  const profilePhotoUri = /^(https?:\/\/|data:image\/)/i.test(userPhoto) ? userPhoto : '';
+  const profilePhotoUri = /^(https?:\/\/|data:image\/|file:\/\/)/i.test(userPhoto) ? userPhoto : '';
 
 
     // Itens do menu lateral com navegação
@@ -158,6 +160,26 @@ const HomeScreen: React.FC = () => {
     4: 'Localidades',
   };
 
+  const refreshProfilePhoto = async () => {
+    try {
+      const [userId, serverPhoto] = await Promise.all([
+        AsyncStorage.getItem('userId'),
+        AsyncStorage.getItem('userPhoto'),
+      ]);
+      const localPhoto = userId ? await AsyncStorage.getItem(getProfilePhotoStorageKey(userId)) : null;
+      setUserPhoto(localPhoto || serverPhoto || '');
+    } catch (error) {
+      console.error('Erro ao carregar foto do perfil:', error);
+    }
+  };
+
+  useEffect(() => {
+    const unsubscribe = navigation.addListener('focus', () => {
+      void refreshProfilePhoto();
+    });
+    return unsubscribe;
+  }, [navigation]);
+
   useEffect(() => {
     loadUserData();
     loadSyncStatus();
@@ -225,11 +247,10 @@ const HomeScreen: React.FC = () => {
     try {
       const name = await AsyncStorage.getItem('userName');
       const ibge = await AsyncStorage.getItem('userIbge');
-      const photo = await AsyncStorage.getItem('userPhoto');
       
       if (name) setUserName(name);
       if (ibge) setUserIbge(ibge);
-      if (photo) setUserPhoto(photo);
+      await refreshProfilePhoto();
       
       // Define cards vazios imediatamente
       setCards([
@@ -335,7 +356,11 @@ const HomeScreen: React.FC = () => {
         <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} backgroundColor={colors.card} />
         
         {/* Header */}
-        <View style={[styles.header, { backgroundColor: colors.card, borderBottomColor: colors.border }]}>
+        <View style={[styles.header, {
+          marginTop: insets.top > 0 ? -50 : 0,
+          backgroundColor: colors.card,
+          borderBottomColor: colors.border,
+        }]}>
           {/* Menu Hamburguer (Esquerda) */}
           <TouchableOpacity
             style={styles.menuButton}

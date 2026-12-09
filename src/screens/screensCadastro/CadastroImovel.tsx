@@ -8,12 +8,12 @@ import {
   TextInput,
   Modal,
   Alert,
-  SafeAreaView,
   StatusBar,
   RefreshControl,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { imovelService, quarteiraoService, faceService } from '../../services/api';
 import { useTheme } from '../../contexts/ThemeContext';
 import { addImovelLocal, listImoveisLocais } from '../../services/imovelLocal';
@@ -54,6 +54,7 @@ const CadastroImovel: React.FC = () => {
   const PAGE_SIZE = 20;
   const navigation = useNavigation();
   const { colors, isDark } = useTheme();
+  const insets = useSafeAreaInsets();
   const [modalVisible, setModalVisible] = useState(false);
   const [editando, setEditando] = useState(false);
   const [imovelEditando, setImovelEditando] = useState<Imovel | null>(null);
@@ -318,11 +319,16 @@ const CadastroImovel: React.FC = () => {
   );
 
   return (
-    <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
+    <View style={[styles.container, {
+      paddingTop: Math.max(insets.top, StatusBar.currentHeight ?? 0) + 8,
+      paddingLeft: insets.left,
+      paddingRight: insets.right,
+      backgroundColor: colors.background,
+    }]}>
       <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} backgroundColor={colors.card} />
       
       <View style={[styles.header, { backgroundColor: colors.card, borderBottomColor: colors.border }]}>
-        <TouchableOpacity style={styles.backButton} onPress={() => navigation.goBack()}>
+        <TouchableOpacity style={styles.backButton} hitSlop={8} onPress={() => navigation.goBack()}>
           <Text style={[styles.backIcon, { color: colors.text }]}>←</Text>
         </TouchableOpacity>
         <Text style={[styles.headerTitle, { color: colors.text }]}>🏢 Imóveis</Text>
@@ -482,7 +488,7 @@ const CadastroImovel: React.FC = () => {
           </View>
         </View>
       </Modal>
-    </SafeAreaView>
+    </View>
   );
 };
 

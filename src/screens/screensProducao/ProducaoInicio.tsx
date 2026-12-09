@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Alert, Modal, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Alert, Modal, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import * as Print from 'expo-print';
+import * as Sharing from 'expo-sharing';
 import { faceService, imovelService, localidadeService, producaoService, quarteiraoService, zonaService } from '../../services/api';
 import { addProducaoLocal, listProducaoLocal, updateProducaoLocal } from '../../services/producaoLocal';
 import { useTheme } from '../../contexts/ThemeContext';
@@ -52,6 +54,80 @@ const isoDateToDisplay = (value: unknown) => {
 
 const displayTodayDate = () => isoDateToDisplay(todayIsoDate());
 
+const escapeHtml = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, character => ({
+  '&': '&amp;',
+  '<': '&lt;',
+  '>': '&gt;',
+  '"': '&quot;',
+  "'": '&#39;',
+}[character] || character));
+
+const reportValue = (value: unknown) => value == null || String(value).trim() === '' ? '-' : String(value);
+
+const buildDailyVisitsHtml = (
+  records: any[],
+  references: { quarteiroes: any[]; faces: any[]; imoveis: any[]; zonas: any[]; localidades: any[] },
+  reportDate: string,
+) => {
+  const findById = (items: any[], keys: string[], id: unknown) => {
+    if (id == null) return undefined;
+    return items.find(item => keys.some(key => item[key] != null && String(item[key]) === String(id)));
+  };
+  const isInspected = (value: unknown) => ['1', 'sim', 'true'].includes(String(value ?? '').trim().toLowerCase());
+  const syncedCount = records.filter(record => record.syncStatus === 'synced').length;
+  const pendingCount = records.length - syncedCount;
+  const fields = (record: any) => {
+    const payload = record.payload || {};
+    const zone = findById(references.zonas, ['id_zona', 'id'], payload.id_zona);
+    const locality = findById(references.localidades, ['id_localidade', 'id'], payload.id_localidade);
+    const block = findById(references.quarteiroes, ['id_quadra', 'id_quarteirao', 'id'], payload.id_quarteirao ?? record.quarteiraoId);
+    const face = findById(references.faces, ['id_face', 'id'], payload.id_face);
+    const property = findById(references.imoveis, ['id_imovel', 'id'], payload.id_imovel);
+    const propertyLabel = property
+      ? [property.nome_logradouro, property.numero ? `Nº ${property.numero}` : property.seq1 ? `Nº ${property.seq1}` : ''].filter(Boolean).join(', ')
+      : payload.id_imovel ? `Imóvel #${payload.id_imovel}` : '-';
+    const status = record.syncStatus === 'synced'
+      ? { label: 'Sincronizada', className: 'synced', detail: record.serverId ? `Registro no servidor #${record.serverId}` : '' }
+      : record.syncStatus === 'error'
+        ? { label: 'Pendente de sincronização', className: 'error', detail: record.syncError || 'Aguardando nova tentativa' }
+        : { label: 'Pendente de sincronização', className: 'pending', detail: 'Salva neste aparelho' };
+    const values: Array<[string, unknown]> = [
+      ['Hora', payload.hora_visita],
+      ['Visita (N/R)', payload.visita_n_r],
+      ['Pendência', payload.pendencia],
+      ['Zona', zone?.nome_zona || zone?.nome || block?.nome_zona || payload.id_zona],
+      ['Localidade', locality?.nome_localidade || locality?.nome || block?.nome_localidade || payload.id_localidade],
+      ['Quarteirão', record.quarteiraoNome || block?.nome_quadra || `#${payload.id_quarteirao || record.quarteiraoId}`],
+      ['Sequência', payload.seq],
+      ['Face', face ? face.numero_face ?? `#${payload.id_face}` : payload.id_face ? `#${payload.id_face}` : '-'],
+      ['Imóvel', propertyLabel],
+      ['Imóvel inspecionado', isInspected(payload.imovel_insp) ? 'Sim' : 'Não'],
+      ['Amostra início / fim', `${reportValue(payload.nu_amostra_ini)} / ${reportValue(payload.nu_amostra_fim)}`],
+      ['Tubitos', payload.qtd_tubitos],
+      ['Depósitos A1 / A2', `${reportValue(payload.a1)} / ${reportValue(payload.a2)}`],
+      ['Depósitos B / C', `${reportValue(payload.b)} / ${reportValue(payload.c)}`],
+      ['Depósitos D1 / D2 / E', `${reportValue(payload.d1)} / ${reportValue(payload.d2)} / ${reportValue(payload.e)}`],
+      ['Depósitos eliminados', payload.depositos_eliminados],
+      ['Imóveis tratados', payload.imoveis_tratados],
+      ['Larvicida', payload.larvicida_tipo ? `${payload.larvicida_tipo} · carga ${reportValue(payload.larvicida_qtd_carga)} · depósitos ${reportValue(payload.larvicida_qtd_dep_trat)}` : '-'],
+      ['Adulticida', payload.adulticida_tipo ? `${payload.adulticida_tipo} · carga ${reportValue(payload.adulticida_qtd_carga)}` : '-'],
+    ];
+    return { payload, status, values };
+  };
+  const visits = records.map(record => {
+    const detail = fields(record);
+    const activity = record.cultura || detail.payload.atividade || 'Atividade';
+    const cycle = record.safra || detail.payload.ciclo_ano || '-';
+    const facts = detail.values.map(([label, value]) => `<div class="fact"><span>${escapeHtml(label)}</span><strong>${escapeHtml(reportValue(value))}</strong></div>`).join('');
+    return `<article class="visit"><header><div><h2>${escapeHtml(activity)}${cycle !== '-' ? ` · ${escapeHtml(cycle)}` : ''}</h2><p>${escapeHtml(record.quarteiraoNome || 'Visita registrada')}</p></div><div class="status ${detail.status.className}">${escapeHtml(detail.status.label)}${detail.status.detail ? `<small>${escapeHtml(detail.status.detail)}</small>` : ''}</div></header><div class="facts">${facts}</div></article>`;
+  }).join('');
+  const generatedAt = new Date().toLocaleString('pt-BR');
+
+  return `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Atividades do dia</title><style>
+@page{size:A4 portrait;margin:12mm}*{box-sizing:border-box}body{margin:0;color:#172033;font-family:Arial,Helvetica,sans-serif;font-size:10px}.header{display:flex;justify-content:space-between;align-items:center;padding-bottom:10px;border-bottom:2px solid #19a879}.header h1{margin:0;color:#126447;font-size:20px}.header p{margin:4px 0 0;color:#475569}.summary{display:flex;gap:8px;margin:12px 0}.summary div{flex:1;padding:9px;border:1px solid #d5dee8;border-radius:6px;background:#f8fafc}.summary span{display:block;color:#64748b;font-size:8px;font-weight:bold;text-transform:uppercase}.summary strong{display:block;margin-top:3px;font-size:16px}.visit{margin:0 0 10px;padding:10px;border:1px solid #cbd5e1;border-radius:7px;break-inside:avoid}.visit header{display:flex;justify-content:space-between;gap:8px;align-items:flex-start;margin-bottom:8px}.visit h2{margin:0;color:#0f3b63;font-size:13px}.visit p{margin:3px 0 0;color:#64748b}.status{max-width:45%;padding:5px 7px;border-radius:5px;font-weight:bold;text-align:right}.status small{display:block;margin-top:3px;font-size:8px;font-weight:normal}.synced{background:#dcfce7;color:#166534}.pending{background:#fef3c7;color:#92400e}.error{background:#fee2e2;color:#991b1b}.facts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}.fact{min-height:32px;padding:5px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:4px;overflow-wrap:anywhere}.fact span{display:block;color:#64748b;font-size:8px}.fact strong{display:block;margin-top:2px;font-size:9px}.empty{padding:24px;text-align:center;border:1px dashed #94a3b8;color:#64748b}.footer{margin-top:10px;padding-top:6px;border-top:1px solid #cbd5e1;color:#64748b;font-size:8px;text-align:right}
+</style></head><body><header class="header"><div><h1>Atividades do dia</h1><p>${escapeHtml(reportDate)} · eCampo</p></div><strong>${records.length} visita(s)</strong></header><section class="summary"><div><span>Total de visitas</span><strong>${records.length}</strong></div><div><span>Sincronizadas</span><strong>${syncedCount}</strong></div><div><span>Salvas localmente</span><strong>${pendingCount}</strong></div></section>${visits || '<div class="empty">Nenhuma visita registrada para esta data.</div>'}<footer class="footer">Gerado em ${escapeHtml(generatedAt)} · Inclui registros sincronizados e registros locais pendentes.</footer></body></html>`;
+};
+
 const ProducaoInicio: React.FC = () => {
   const { colors } = useTheme();
   const styles = createStyles(colors);
@@ -72,6 +148,7 @@ const ProducaoInicio: React.FC = () => {
   const [localidades, setLocalidades] = useState<any[]>([]);
   const [opcoesProducao, setOpcoesProducao] = useState<any>({ atividades: [], ciclos: [], tipos: [], zonasConcluidas: [], visitas: [], pendencias: [] });
   const [loadingAtividades, setLoadingAtividades] = useState(false);
+  const [generatingPdf, setGeneratingPdf] = useState(false);
   const [dropdownLoadErrors, setDropdownLoadErrors] = useState<Record<string, string>>({});
   const [activeDropdown, setActiveDropdown] = useState<string | null>(null);
   const [selectedZona, setSelectedZona] = useState('');
@@ -101,7 +178,40 @@ const ProducaoInicio: React.FC = () => {
   const [adulticidaQtdCarga, setAdulticidaQtdCarga] = useState('0');
   const [selectedFace, setSelectedFace] = useState<any | null>(null);
   const [selectedImovel, setSelectedImovel] = useState<any | null>(null);
-  const todayVisits = entries.filter(entry => String(entry.payload?.data_atividade || entry.createdAt?.slice(0, 10) || '') === todayIsoDate());
+  const todayVisits = entries.filter(entry => String(entry.payload?.data_atividade || entry.createdAt || '').slice(0, 10) === todayIsoDate());
+
+  const generateDailyPdf = async () => {
+    setGeneratingPdf(true);
+    try {
+      const currentEntries = await listProducaoLocal();
+      setEntries(currentEntries);
+      const uniqueEntries = new Map<string, any>();
+      currentEntries.forEach(entry => {
+        const key = entry.serverId != null ? `server-${entry.serverId}` : `local-${entry.id}`;
+        if (!uniqueEntries.has(key)) uniqueEntries.set(key, entry);
+      });
+      const date = todayIsoDate();
+      const visits = Array.from(uniqueEntries.values())
+        .filter(entry => String(entry.payload?.data_atividade || entry.createdAt || '').slice(0, 10) === date);
+
+      if (visits.length === 0) {
+        Alert.alert('PDF das atividades', 'Nenhuma visita registrada hoje para gerar o PDF.');
+        return;
+      }
+
+      const html = buildDailyVisitsHtml(visits, { quarteiroes, faces, imoveis, zonas, localidades }, isoDateToDisplay(date));
+      const file = await Print.printToFileAsync({ html, width: 595, height: 842 });
+      if (await Sharing.isAvailableAsync()) {
+        await Sharing.shareAsync(file.uri, { mimeType: 'application/pdf', dialogTitle: 'PDF das atividades do dia' });
+      } else {
+        Alert.alert('PDF gerado', `Arquivo salvo em: ${file.uri}`);
+      }
+    } catch (error: any) {
+      Alert.alert('PDF das atividades', error?.message || 'Não foi possível gerar o PDF das visitas de hoje.');
+    } finally {
+      setGeneratingPdf(false);
+    }
+  };
 
   const loadProductionOptions = useCallback(async () => {
     setLoadingAtividades(true);
@@ -516,8 +626,8 @@ const ProducaoInicio: React.FC = () => {
         <TouchableOpacity style={[styles.actionButton, { backgroundColor: '#13A9E3' }]} onPress={startNewVisit}>
           <Ionicons name="add-circle" size={20} color="#fff" /><Text style={styles.actionText}>Inserir Nova Atividade</Text>
         </TouchableOpacity>
-        <TouchableOpacity style={[styles.actionButton, { backgroundColor: '#E5242B' }]} onPress={() => Alert.alert('PDF', 'O PDF será disponibilizado após a sincronização dos registros.')}>
-          <Ionicons name="document-text-outline" size={20} color="#fff" /><Text style={styles.actionText}>PDF das Atividades do Dia</Text>
+        <TouchableOpacity style={[styles.actionButton, { backgroundColor: '#E5242B' }]} onPress={generateDailyPdf} disabled={generatingPdf}>
+          {generatingPdf ? <ActivityIndicator size="small" color="#fff" /> : <Ionicons name="document-text-outline" size={20} color="#fff" />}<Text style={styles.actionText}>PDF das Atividades do Dia</Text>
         </TouchableOpacity>
       </View>
 

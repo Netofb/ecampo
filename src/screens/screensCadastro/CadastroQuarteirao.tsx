@@ -11,13 +11,13 @@ import {
   Modal,
   Alert,
   Dimensions,
-  SafeAreaView,
   StatusBar,
   RefreshControl,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import * as Location from 'expo-location';
 import { useNavigation } from '@react-navigation/native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { quarteiraoService, localidadeService, zonaService } from '../../services/api';
 import { useTheme } from '../../contexts/ThemeContext';
 import QuarteiraoMapWebView, { MapPolygonData, QuarteiraoMapHandle } from '../../components/QuarteiraoMapWebView';
@@ -45,6 +45,7 @@ interface Quarteirao {
 }
 
 const CadastroQuarteirao: React.FC = () => {
+  const insets = useSafeAreaInsets();
   const PAGE_SIZE = 20;
   const navigation = useNavigation();
   const { colors, isDark } = useTheme();
@@ -715,13 +716,19 @@ const CadastroQuarteirao: React.FC = () => {
   };
 
   return (
-    <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
+    <View style={[styles.container, {
+      paddingTop: Math.max(insets.top, StatusBar.currentHeight ?? 0) + 8,
+      paddingLeft: insets.left,
+      paddingRight: insets.right,
+      backgroundColor: colors.background,
+    }]}>
       <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} backgroundColor={colors.card} />
       
       {/* Header */}
       <View style={[styles.header, { backgroundColor: colors.card, borderBottomColor: colors.border }]}>
         <TouchableOpacity 
           style={styles.backButton}
+          hitSlop={8}
           onPress={() => navigation.goBack()}
         >
           <Ionicons name="arrow-back" size={24} color={colors.text} />
@@ -1049,7 +1056,7 @@ const CadastroQuarteirao: React.FC = () => {
           </View>
         </View>
       </Modal>
-    </SafeAreaView>
+    </View>
   );
 };
 
