@@ -139,11 +139,11 @@ export const getRelatorioProducao = async (req: AuthRequest, res: Response) => {
     }
     if (dataInicial) {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(String(dataInicial))) return res.status(400).json({ error: 'Data inicial inválida' });
-      query.where('p.data_atividade', '>=', String(dataInicial));
+      query.whereRaw('p.data_atividade::date >= ?::date', [String(dataInicial)]);
     }
     if (dataFinal) {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(String(dataFinal))) return res.status(400).json({ error: 'Data final inválida' });
-      query.where('p.data_atividade', '<=', String(dataFinal));
+      query.whereRaw('p.data_atividade::date <= ?::date', [String(dataFinal)]);
     }
 
     const registros = await query;

@@ -24,7 +24,7 @@
         "backgroundColor": "#ffffff"
       },
       "package": "com.fabio_barros.ecampo",
-      "versionCode": 13,
+      "versionCode": 14,
       "permissions": [
         "ACCESS_FINE_LOCATION",
         "ACCESS_COARSE_LOCATION"

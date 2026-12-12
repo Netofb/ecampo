@@ -7,6 +7,7 @@ import { listFacesLocais } from '../services/faceLocal';
 import { saveReferenceSnapshot } from '../services/syncCache';
 
 const API_BASE_URL = getApiUrlForDisplay();
+const SYNC_REQUEST_TIMEOUT_MS = 60_000;
 
 let syncInProgress = false;
 
@@ -17,8 +18,23 @@ class SyncAuthenticationError extends Error {
   }
 }
 
+const fetchWithTimeout = async (url: string, init: RequestInit = {}) => {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), SYNC_REQUEST_TIMEOUT_MS);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } catch (error) {
+    if (controller.signal.aborted) {
+      throw new Error('O servidor demorou para responder. Verifique a conexão e tente novamente.');
+    }
+    throw error;
+  } finally {
+    clearTimeout(timeout);
+  }
+};
+
 const fetchWithSession = async (url: string, init: RequestInit = {}) => {
-  const request = () => fetch(url, { ...init, headers: authService.getAuthHeaders() });
+  const request = () => fetchWithTimeout(url, { ...init, headers: authService.getAuthHeaders() });
   const response = await request();
   if (response.status !== 401) return response;
 
@@ -52,7 +68,7 @@ const saveLastSync = async () => {
 export const SyncService = {
   async isOnline(): Promise<boolean> {
     const state = await NetInfo.fetch();
-    return state.isConnected === true && state.isInternetReachable !== false;
+    return state.isConnected === true;
   },
 
   // Executado automaticamente ao entrar no app ou recuperar a conexão: só baixa dados do servidor.

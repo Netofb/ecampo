@@ -71,7 +71,7 @@ class AuthService {
   async refreshSession(): Promise<boolean> {
     if (this.refreshInFlight) return this.refreshInFlight;
     this.refreshInFlight = (async () => {
-      const savedLogin = await SecureStore.getItemAsync('ecampo:last-login');
+      const savedLogin = await SecureStore.getItemAsync('ecampo.last-login');
       if (!savedLogin) return false;
 
       let credentials: { cpf?: string; password?: string };

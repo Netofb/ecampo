@@ -86,7 +86,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       await AsyncStorage.setItem('userName', firstName);
       await AsyncStorage.setItem('userPhoto', response.user.link_foto || '');
       try {
-        await SecureStore.setItemAsync('ecampo:last-login', JSON.stringify({ cpf, password }));
+        await SecureStore.setItemAsync('ecampo.last-login', JSON.stringify({ cpf, password }));
       } catch (storageError) {
         console.warn('Não foi possível guardar o último login com segurança:', storageError);
       }

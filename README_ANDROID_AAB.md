@@ -6,7 +6,7 @@ Este projeto gera o AAB localmente pelo Gradle. A configuracao de assinatura fic
 
 - Mantenha `upload-keystore.jks` e `upload_certificate.pem` na raiz do projeto.
 - O `.env` e os arquivos de chave sao ignorados pelo Git. Nao os adicione ao controle de versao.
-- Antes de cada nova publicacao, escolha um `versionCode` ainda nao usado no Google Play e atualize-o em `app.json` e `android/app/build.gradle`. Atualmente, ambos estao em `13`.
+- Antes de cada nova publicacao, escolha um `versionCode` ainda nao usado no Google Play e atualize-o em `app.json` e `android/app/build.gradle`. Atualmente, ambos estao em `14`.
 - A senha e o alias do keystore devem continuar correspondendo ao certificado de upload registrado para o app no Google Play.
 
 ## Gerar o bundle

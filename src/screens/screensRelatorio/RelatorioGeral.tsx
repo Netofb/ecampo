@@ -1,8 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Modal, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Alert, Modal, Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 import { Asset } from 'expo-asset';
 import * as FileSystem from 'expo-file-system';
+import * as IntentLauncher from 'expo-intent-launcher';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
 import { faceService, imovelService, producaoService, quarteiraoService } from '../../services/api';
@@ -63,16 +65,34 @@ const toIsoDate = (value: string) => {
   return match ? `${match[3]}-${match[2]}-${match[1]}` : '';
 };
 
+const parseDateInput = (value: string) => {
+  const isoDate = toIsoDate(value);
+  if (!isoDate) return new Date();
+  const [year, month, day] = isoDate.split('-').map(Number);
+  const date = new Date(year, month - 1, day);
+  return date.getFullYear() === year && date.getMonth() === month - 1 && date.getDate() === day
+    ? date
+    : new Date();
+};
+
+const formatDateInput = (date: Date) => [
+  String(date.getDate()).padStart(2, '0'),
+  String(date.getMonth() + 1).padStart(2, '0'),
+  date.getFullYear(),
+].join('/');
+
 const RelatorioGeral: React.FC = () => {
   const { colors } = useTheme();
   const [cycle, setCycle] = useState('');
-  const [year, setYear] = useState('2026');
+  const [year, setYear] = useState('');
   const [activity, setActivity] = useState('');
   const [quadra, setQuadra] = useState('');
   const [face, setFace] = useState('');
   const [imovel, setImovel] = useState('');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
+  const [datePickerField, setDatePickerField] = useState<'start' | 'end' | null>(null);
+  const [datePickerValue, setDatePickerValue] = useState(new Date());
   const [quarteiroes, setQuarteiroes] = useState<any[]>([]);
   const [faces, setFaces] = useState<any[]>([]);
   const [imoveis, setImoveis] = useState<any[]>([]);
@@ -121,13 +141,42 @@ const RelatorioGeral: React.FC = () => {
     return !year || cycleYear === year;
   }), item => item, item => `Ciclo ${String(item).split('/')[0] || String(item)}`);
   const yearOptions = uniqueOptions(
-    [...new Set([...((productionOptions.ciclos || []).flatMap((value: any) => String(value).match(/(?:19|20)\d{2}/g) || [])), '2026'])].sort((a, b) => Number(b) - Number(a)),
+    [...new Set([...((productionOptions.ciclos || []).flatMap((value: any) => String(value).match(/(?:19|20)\d{2}/g) || [])), String(new Date().getFullYear())])].sort((a, b) => Number(b) - Number(a)),
     item => item,
     item => String(item)
   );
   const activityOptions = uniqueOptions(productionOptions.atividades || [], item => item.id_atividade ?? item.co_atividade ?? item.nome_atividade, item => item.nome_atividade);
 
-  const clear = () => { setCycle(''); setYear('2026'); setActivity(''); setQuadra(''); setFace(''); setImovel(''); setStartDate(''); setEndDate(''); };
+  const clear = () => { setCycle(''); setYear(''); setActivity(''); setQuadra(''); setFace(''); setImovel(''); setStartDate(''); setEndDate(''); };
+  const updateDateField = (field: 'start' | 'end', date: Date) => {
+    const formattedDate = formatDateInput(date);
+    if (field === 'start') setStartDate(formattedDate);
+    else setEndDate(formattedDate);
+  };
+  const openDatePicker = (field: 'start' | 'end') => {
+    const value = parseDateInput(field === 'start' ? startDate : endDate);
+    if (Platform.OS === 'android') {
+      try {
+        DateTimePickerAndroid.open({
+          value,
+          mode: 'date',
+          display: 'calendar',
+          positiveButton: { label: 'Selecionar' },
+          negativeButton: { label: 'Cancelar' },
+          onChange: (event, selectedDate) => {
+            if (event.type === 'set' && selectedDate) updateDateField(field, selectedDate);
+          },
+          onError: error => Alert.alert('Selecionar data', error.message || 'Não foi possível abrir o calendário.'),
+        });
+      } catch (error: any) {
+        Alert.alert('Selecionar data', error?.message || 'Não foi possível abrir o calendário.');
+      }
+      return;
+    }
+
+    setDatePickerValue(value);
+    setDatePickerField(field);
+  };
   const generate = async () => {
     const dataInicial = toIsoDate(startDate);
     const dataFinal = toIsoDate(endDate);
@@ -138,7 +187,14 @@ const RelatorioGeral: React.FC = () => {
     try {
       const filters = { ano: year, ciclo: cycle, atividade: activity, quarteirao: quadra, face, imovel, dataInicial, dataFinal };
       const response = await producaoService.getRelatorio(filters);
-      const records = Array.isArray(response.registros) ? response.registros : [];
+      if (!Array.isArray(response?.registros)) {
+        throw new Error('O servidor retornou dados inválidos para o relatório.');
+      }
+      const records = response.registros;
+      if (records.length === 0) {
+        Alert.alert('Relatório', 'Nenhuma atividade encontrada nas datas e nos filtros selecionados.');
+        return;
+      }
       let logoBase64 = '';
       try {
         const logoAsset = Asset.fromModule(require('../../../assets/logoEcampo.png'));
@@ -151,7 +207,14 @@ const RelatorioGeral: React.FC = () => {
       }
       const html = buildReportHtml(records, response, logoBase64, { ...filters, dataInicial, dataFinal });
       const file = await Print.printToFileAsync({ html, width: 842, height: 595 });
-      if (await Sharing.isAvailableAsync()) {
+      if (Platform.OS === 'android') {
+        const contentUri = await FileSystem.getContentUriAsync(file.uri);
+        await IntentLauncher.startActivityAsync('android.intent.action.VIEW', {
+          data: contentUri,
+          type: 'application/pdf',
+          flags: 1,
+        });
+      } else if (await Sharing.isAvailableAsync()) {
         await Sharing.shareAsync(file.uri, { mimeType: 'application/pdf', dialogTitle: 'Relatório de Imóveis Visitados' });
       } else {
         Alert.alert('PDF gerado', `Arquivo salvo em: ${file.uri}`);
@@ -185,8 +248,8 @@ const RelatorioGeral: React.FC = () => {
           {field('Selecione a quadra', quadra, 'Selecione a quadra', quadraOptions, value => { setQuadra(value); setFace(''); setImovel(''); })}
           {field('Selecione a face', face, 'Selecione a face', faceOptions, value => { setFace(value); setImovel(''); })}
           {field('Selecione o imóvel', imovel, 'Selecione o imóvel', imovelOptions, setImovel)}
-          <View style={styles.field}><Text style={[styles.label, { color: colors.text }]}>Data inicial</Text><TextInput style={[styles.select, styles.dateInput, { borderColor: colors.border, color: colors.primary }]} placeholder="dd/mm/aaaa" placeholderTextColor={colors.textSecondary} value={startDate} onChangeText={setStartDate} /></View>
-          <View style={styles.field}><Text style={[styles.label, { color: colors.text }]}>Data final</Text><TextInput style={[styles.select, styles.dateInput, { borderColor: colors.border, color: colors.primary }]} placeholder="dd/mm/aaaa" placeholderTextColor={colors.textSecondary} value={endDate} onChangeText={setEndDate} /></View>
+          <View style={styles.field}><Text style={[styles.label, { color: colors.text }]}>Data inicial</Text><TouchableOpacity accessibilityRole="button" style={[styles.select, { borderColor: colors.border, backgroundColor: colors.card }]} onPress={() => openDatePicker('start')}><Text style={[styles.selectText, { color: startDate ? colors.primary : colors.textSecondary }]}>{startDate || 'Selecionar data'}</Text><Ionicons name="calendar-outline" size={19} color={colors.primary} /></TouchableOpacity></View>
+          <View style={styles.field}><Text style={[styles.label, { color: colors.text }]}>Data final</Text><TouchableOpacity accessibilityRole="button" style={[styles.select, { borderColor: colors.border, backgroundColor: colors.card }]} onPress={() => openDatePicker('end')}><Text style={[styles.selectText, { color: endDate ? colors.primary : colors.textSecondary }]}>{endDate || 'Selecionar data'}</Text><Ionicons name="calendar-outline" size={19} color={colors.primary} /></TouchableOpacity></View>
         </View>
         <View style={[styles.divider, { backgroundColor: colors.border }]} />
         <View style={styles.actions}><TouchableOpacity style={styles.clearButton} onPress={clear} disabled={generating}><Text style={styles.clearText}>Limpar</Text></TouchableOpacity><TouchableOpacity style={styles.generateButton} onPress={generate} disabled={generating}>{generating ? <ActivityIndicator size="small" color="#fff" /> : <Ionicons name="document-text-outline" size={18} color="#fff" />}<Text style={styles.generateText}>{generating ? 'Gerando PDF...' : 'Gerar PDF'}</Text></TouchableOpacity></View>
@@ -195,6 +258,23 @@ const RelatorioGeral: React.FC = () => {
       <Modal visible={dropdown !== null} transparent animationType="fade" onRequestClose={() => setDropdown(null)}>
         <View style={styles.overlay}><View style={[styles.dropdown, { backgroundColor: colors.card }]}><View style={styles.dropdownHeader}><Text style={[styles.dropdownTitle, { color: colors.text }]}>{dropdown?.title}</Text><TouchableOpacity onPress={() => setDropdown(null)}><Ionicons name="close" size={23} color={colors.text} /></TouchableOpacity></View><ScrollView>{(dropdown?.options || []).map((option, index) => <TouchableOpacity key={`${option.key}-${index}`} style={[styles.option, { borderBottomColor: colors.border }]} onPress={() => { dropdown?.onSelect(option.value); setDropdown(null); }}><Text style={[styles.optionText, { color: colors.text }]}>{option.label}</Text></TouchableOpacity>)}{dropdown?.options.length === 0 && <Text style={[styles.empty, { color: colors.textSecondary }]}>{dropdown?.title === 'Selecione a face' && !quadra ? 'Selecione um quarteirão primeiro.' : dropdown?.title === 'Selecione o imóvel' && !face ? 'Selecione uma face primeiro.' : dropdown?.title === 'Selecione o ciclo' || dropdown?.title === 'Selecione o ano' || dropdown?.title === 'Selecione a atividade' ? optionErrors.producao || 'Nenhuma opção cadastrada no banco de dados.' : dropdown?.title === 'Selecione a quadra' ? optionErrors.quarteirao || 'Nenhum quarteirão cadastrado para este usuário.' : dropdown?.title === 'Selecione a face' ? optionErrors.face || 'Nenhuma face vinculada ao quarteirão.' : dropdown?.title === 'Selecione o imóvel' ? optionErrors.imovel || 'Nenhum imóvel vinculado à face.' : 'Nenhuma opção disponível'}</Text>}</ScrollView></View></View>
       </Modal>
+      {Platform.OS !== 'android' && <Modal visible={datePickerField !== null} transparent animationType="fade" onRequestClose={() => setDatePickerField(null)}>
+        <View style={styles.overlay}>
+          <View style={[styles.datePickerModal, { backgroundColor: colors.card }]}>
+            <Text style={[styles.dropdownTitle, { color: colors.text }]}>Selecionar {datePickerField === 'start' ? 'data inicial' : 'data final'}</Text>
+            <DateTimePicker
+              value={datePickerValue}
+              mode="date"
+              display="spinner"
+              onChange={(_, selectedDate) => { if (selectedDate) setDatePickerValue(selectedDate); }}
+            />
+            <View style={styles.datePickerActions}>
+              <TouchableOpacity onPress={() => setDatePickerField(null)}><Text style={[styles.datePickerActionText, { color: colors.textSecondary }]}>Cancelar</Text></TouchableOpacity>
+              <TouchableOpacity onPress={() => { if (datePickerField) updateDateField(datePickerField, datePickerValue); setDatePickerField(null); }}><Text style={[styles.datePickerActionText, { color: colors.primary }]}>Confirmar</Text></TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>}
     </ScrollView>
   );
 };
@@ -203,9 +283,10 @@ const styles = StyleSheet.create({
   screen: { flex: 1 }, content: { padding: 20, flexGrow: 1, justifyContent: 'center' },
   card: { width: '100%', maxWidth: 700, alignSelf: 'center', borderRadius: 12, padding: 20, shadowOffset: { width: 0, height: 5 }, shadowOpacity: .12, shadowRadius: 12, elevation: 4 },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 86 }, title: { flex: 1, fontSize: 29, fontWeight: '500' }, divider: { height: 1, width: '100%', marginVertical: 18 },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 18 }, field: { flexGrow: 1, flexBasis: '46%', minWidth: 240 }, label: { fontSize: 17, marginBottom: 9 }, select: { minHeight: 46, borderWidth: 1, borderRadius: 5, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }, selectText: { flex: 1, fontSize: 16, fontWeight: '700' }, dateInput: { fontWeight: '700' },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 18 }, field: { flexGrow: 1, flexBasis: '46%', minWidth: 240 }, label: { fontSize: 17, marginBottom: 9 }, select: { minHeight: 46, borderWidth: 1, borderRadius: 5, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }, selectText: { flex: 1, fontSize: 16, fontWeight: '700' },
   actions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 18 }, clearButton: { backgroundColor: '#7E8791', borderRadius: 5, paddingHorizontal: 15, minHeight: 43, justifyContent: 'center' }, generateButton: { backgroundColor: '#087EF5', borderRadius: 5, paddingHorizontal: 16, minHeight: 43, justifyContent: 'center', flexDirection: 'row', alignItems: 'center', gap: 8 }, clearText: { color: '#fff', fontSize: 16 }, generateText: { color: '#fff', fontSize: 16, fontWeight: '600' },
   overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,.45)', justifyContent: 'center', padding: 24 }, dropdown: { maxHeight: '70%', borderRadius: 12, overflow: 'hidden' }, dropdownHeader: { minHeight: 54, paddingHorizontal: 16, borderBottomWidth: 1, borderBottomColor: '#DDE3ED', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }, dropdownTitle: { fontSize: 18, fontWeight: '800' }, option: { minHeight: 48, paddingHorizontal: 16, justifyContent: 'center', borderBottomWidth: 1 }, optionText: { fontSize: 16 }, empty: { padding: 18, textAlign: 'center' },
+  datePickerModal: { alignItems: 'center', borderRadius: 12, padding: 18 }, datePickerActions: { width: '100%', flexDirection: 'row', justifyContent: 'flex-end', gap: 24, paddingTop: 12 }, datePickerActionText: { fontSize: 16, fontWeight: '700' },
 });
 
 export default RelatorioGeral;

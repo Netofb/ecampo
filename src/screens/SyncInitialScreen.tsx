@@ -31,8 +31,7 @@ const SyncInitialScreen: React.FC = () => {
       }
       return;
     }
-    const hasInternet = network.isConnected === true && network.isInternetReachable !== false;
-    if (!hasInternet) {
+    if (network.isConnected !== true) {
       syncRunning.current = false;
       if (mounted.current) {
         setOnline(false);
@@ -74,12 +73,16 @@ const SyncInitialScreen: React.FC = () => {
 
   useEffect(() => {
     mounted.current = true;
-    const hasInternet = (state: NetInfoState) => state.isConnected === true && state.isInternetReachable !== false;
+    const hasInternet = (state: NetInfoState) => state.isConnected === true;
     const handleNetworkChange = (state: NetInfoState) => {
       const connected = hasInternet(state);
       setOnline(connected);
-      if (connected) runSync();
-      else setProgress('Aguardando conexão com a internet...');
+      if (connected) {
+        if (!syncRunning.current) setProgress('Conexão detectada. Verificando o servidor...');
+        runSync();
+      } else if (!syncRunning.current) {
+        setProgress('Aguardando conexão com a internet...');
+      }
     };
 
     const unsubscribe = NetInfo.addEventListener(handleNetworkChange);

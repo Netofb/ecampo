@@ -17,10 +17,13 @@ import { validateCPF, validatePassword } from '../utils/validation';
 import { useAuth } from '../contexts/AuthContext';
 import { useTheme } from '../contexts/ThemeContext';
 import * as SecureStore from 'expo-secure-store';
+import Constants from 'expo-constants';
 
 const LoginScreen: React.FC = () => {
   const { colors, isDark } = useTheme();
   const { login, loading } = useAuth();
+  const appVersion = Constants.nativeBuildVersion
+    ?? String(Constants.expoConfig?.android?.versionCode ?? Constants.expoConfig?.version ?? '—');
   const [cpf, setCpf] = useState('');
   const [password, setPassword] = useState('');
   const [cpfError, setCpfError] = useState('');
@@ -29,7 +32,7 @@ const LoginScreen: React.FC = () => {
 
   useEffect(() => {
     let active = true;
-    SecureStore.getItemAsync('ecampo:last-login')
+    SecureStore.getItemAsync('ecampo.last-login')
       .then(value => {
         if (!active || fieldsEdited.current || !value) return;
         const credentials = JSON.parse(value) as { cpf?: string; password?: string };
@@ -146,6 +149,9 @@ const LoginScreen: React.FC = () => {
             <Text style={[styles.footerText]}>
              © GEOTEC - 2026 Todos os direitos reservados.
             </Text>
+            <Text style={[styles.versionText, { color: colors.textSecondary }]}>
+              Versão {appVersion}
+            </Text>
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
@@ -208,7 +214,11 @@ const styles = StyleSheet.create({
   footerText: {
     color: '#000000',
     textAlign: 'center',
-    
+  },
+  versionText: {
+    fontSize: 12,
+    marginTop: 6,
+    textAlign: 'center',
   }
  
 });

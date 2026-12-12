@@ -1,7 +1,10 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Modal, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Alert, Modal, Platform, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { useFocusEffect } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import * as Print from 'expo-print';
+import * as FileSystem from 'expo-file-system';
+import * as IntentLauncher from 'expo-intent-launcher';
 import * as Sharing from 'expo-sharing';
 import { faceService, imovelService, localidadeService, producaoService, quarteiraoService, zonaService } from '../../services/api';
 import { addProducaoLocal, listProducaoLocal, updateProducaoLocal } from '../../services/producaoLocal';
@@ -53,6 +56,17 @@ const isoDateToDisplay = (value: unknown) => {
 };
 
 const displayTodayDate = () => isoDateToDisplay(todayIsoDate());
+
+const normalizeMetricValue = (value: unknown) => String(value ?? '')
+  .normalize('NFD')
+  .replace(/[\u0300-\u036f]/g, '')
+  .trim()
+  .toLowerCase();
+
+const numericMetricValue = (value: unknown) => {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? Math.max(0, Math.trunc(parsed)) : 0;
+};
 
 const escapeHtml = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, character => ({
   '&': '&amp;',
@@ -139,7 +153,8 @@ const ProducaoInicio: React.FC = () => {
   const [quantidade, setQuantidade] = useState('');
   const [valor, setValor] = useState('');
   const [modalVisible, setModalVisible] = useState(false);
-  const [visitsModalVisible, setVisitsModalVisible] = useState(false);
+  const [metricDetailsVisible, setMetricDetailsVisible] = useState(false);
+  const [selectedMetricLabel, setSelectedMetricLabel] = useState('VISITAS HOJE');
   const [editingEntryId, setEditingEntryId] = useState<string | null>(null);
   const [entries, setEntries] = useState<any[]>([]);
   const [faces, setFaces] = useState<any[]>([]);
@@ -179,6 +194,27 @@ const ProducaoInicio: React.FC = () => {
   const [selectedFace, setSelectedFace] = useState<any | null>(null);
   const [selectedImovel, setSelectedImovel] = useState<any | null>(null);
   const todayVisits = entries.filter(entry => String(entry.payload?.data_atividade || entry.createdAt || '').slice(0, 10) === todayIsoDate());
+  const sumTodayPayloadField = (field: string) => todayVisits.reduce(
+    (total, entry) => total + numericMetricValue(entry.payload?.[field]),
+    0,
+  );
+  const isVisitType = (entry: any, type: 'normal' | 'recuperada') => {
+    const value = normalizeMetricValue(entry.payload?.visita_n_r);
+    return type === 'normal'
+      ? value === 'n' || value.includes('normal')
+      : value === 'r' || value.includes('recuperad');
+  };
+  const isPendingType = (entry: any, type: 'fechado' | 'recusa') => {
+    const value = normalizeMetricValue(entry.payload?.pendencia);
+    return type === 'fechado' ? value.includes('fechad') : value.includes('recus');
+  };
+  const isInspected = (entry: any) => {
+    const value = normalizeMetricValue(entry.payload?.imovel_insp);
+    return ['1', 'sim', 'true', 'yes'].includes(value);
+  };
+  const countTodayVisitType = (type: 'normal' | 'recuperada') => todayVisits.filter(entry => isVisitType(entry, type)).length;
+  const countTodayPendingType = (type: 'fechado' | 'recusa') => todayVisits.filter(entry => isPendingType(entry, type)).length;
+  const countTodayInspected = todayVisits.filter(isInspected).length;
 
   const generateDailyPdf = async () => {
     setGeneratingPdf(true);
@@ -201,7 +237,14 @@ const ProducaoInicio: React.FC = () => {
 
       const html = buildDailyVisitsHtml(visits, { quarteiroes, faces, imoveis, zonas, localidades }, isoDateToDisplay(date));
       const file = await Print.printToFileAsync({ html, width: 595, height: 842 });
-      if (await Sharing.isAvailableAsync()) {
+      if (Platform.OS === 'android') {
+        const contentUri = await FileSystem.getContentUriAsync(file.uri);
+        await IntentLauncher.startActivityAsync('android.intent.action.VIEW', {
+          data: contentUri,
+          type: 'application/pdf',
+          flags: 1,
+        });
+      } else if (await Sharing.isAvailableAsync()) {
         await Sharing.shareAsync(file.uri, { mimeType: 'application/pdf', dialogTitle: 'PDF das atividades do dia' });
       } else {
         Alert.alert('PDF gerado', `Arquivo salvo em: ${file.uri}`);
@@ -243,10 +286,19 @@ const ProducaoInicio: React.FC = () => {
     void load('imovel', imovelService.list(), setImoveis);
     void load('zona', zonaService.list(), setZonas);
     void load('localidade', localidadeService.list(), setLocalidades);
-    void load('entries', listProducaoLocal(), setEntries);
     void loadProductionOptions();
     return () => { active = false; };
   }, [loadProductionOptions]);
+
+  useFocusEffect(useCallback(() => {
+    let active = true;
+    listProducaoLocal()
+      .then(records => { if (active) setEntries(records); })
+      .catch((error: any) => {
+        if (active) Alert.alert('Produção', error?.message || 'Não foi possível atualizar os registros de atividade.');
+      });
+    return () => { active = false; };
+  }, []));
 
   const resetForm = () => {
     setEditingEntryId(null);
@@ -353,7 +405,7 @@ const ProducaoInicio: React.FC = () => {
     setAdulticidaTipo(String(payload.adulticida_tipo ?? ''));
     setAdulticidaQtdCarga(String(payload.adulticida_qtd_carga ?? '0'));
     setActiveDropdown(null);
-    setVisitsModalVisible(false);
+    setMetricDetailsVisible(false);
     setModalVisible(true);
   };
 
@@ -396,10 +448,10 @@ const ProducaoInicio: React.FC = () => {
       e: Number.parseInt(depositosInspecionados.e, 10) || 0,
       imoveis_tratados: Number.parseInt(imoveisTratados, 10) || 0,
       larvicida_tipo: larvicidaTipo || null,
-      larvicida_qtd_carga: Number.parseInt(larvicidaQtdCarga, 10) || 0,
-      larvicida_qtd_dep_trat: Number.parseInt(larvicidaQtdDepositos, 10) || 0,
+      larvicida_qtd_carga: larvicidaTipo ? Number.parseInt(larvicidaQtdCarga, 10) || 0 : 0,
+      larvicida_qtd_dep_trat: larvicidaTipo ? Number.parseInt(larvicidaQtdDepositos, 10) || 0 : 0,
       adulticida_tipo: adulticidaTipo || null,
-      adulticida_qtd_carga: Number.parseInt(adulticidaQtdCarga, 10) || 0,
+      adulticida_qtd_carga: adulticidaTipo ? Number.parseInt(adulticidaQtdCarga, 10) || 0 : 0,
       id_zona: selectedZonaId ? Number(selectedZonaId) : selected.id_zona ?? null,
       atividade: String(selectedActivity.id_atividade),
       data_atividade: dateIso,
@@ -436,25 +488,64 @@ const ProducaoInicio: React.FC = () => {
 
   const metrics = [
     ['VISITAS HOJE', todayVisits.length, 'clipboard', '#3478E5'],
-    ['NORMAIS', entries.filter(entry => entry.status === 'Normal').length, 'checkmark-circle', '#2EAF68'],
-    ['RECUPERADAS', 0, 'refresh', '#249DB5'],
-    ['FECHADOS', entries.filter(entry => entry.status === 'Fechado').length, 'lock-closed', '#E58A19'],
-    ['RECUSAS', 0, 'ban', '#E04444'],
-    ['INSPECIONADOS', entries.length, 'search-circle', '#8651E8'],
-    ['TRATADOS', 0, 'medkit', '#2EAF68'],
-    ['DEP. ELIMINADOS', 0, 'trash', '#E04444'],
-    ['TUBITOS', 0, 'flask', '#249DB5'],
-    ['AMOSTRA INÍCIO', 0, 'play', '#3478E5'],
-    ['AMOSTRA FIM', 0, 'flag', '#E58A19'],
-    ['CARGA LARVICIDA', 0, 'list', '#8651E8'],
+    ['NORMAIS', countTodayVisitType('normal'), 'checkmark-circle', '#2EAF68'],
+    ['RECUPERADAS', countTodayVisitType('recuperada'), 'refresh', '#249DB5'],
+    ['FECHADOS', countTodayPendingType('fechado'), 'lock-closed', '#E58A19'],
+    ['RECUSAS', countTodayPendingType('recusa'), 'ban', '#E04444'],
+    ['INSPECIONADOS', countTodayInspected, 'search-circle', '#8651E8'],
+    ['TRATADOS', sumTodayPayloadField('imoveis_tratados'), 'medkit', '#2EAF68'],
+    ['DEP. ELIMINADOS', sumTodayPayloadField('depositos_eliminados'), 'trash', '#E04444'],
+    ['TUBITOS', sumTodayPayloadField('qtd_tubitos'), 'flask', '#249DB5'],
+    ['AMOSTRA INÍCIO', sumTodayPayloadField('nu_amostra_ini'), 'play', '#3478E5'],
+    ['AMOSTRA FIM', sumTodayPayloadField('nu_amostra_fim'), 'flag', '#E58A19'],
+    ['CARGA LARVICIDA', sumTodayPayloadField('larvicida_qtd_carga'), 'list', '#8651E8'],
   ] as const;
 
   const deposits = [
-    ['A1 ELEVADO', 0, '#3478E5', 'water'], ['A2 SOLO', 0, '#249DB5', 'water-outline'],
-    ['B MÓVEIS', 0, '#E58A19', 'cube'], ['C FIXOS', 0, '#8651E8', 'pin'],
-    ['D1 PNEUS', 0, '#E04444', 'radio-button-off'], ['D2 LIXO', 0, '#E04444', 'trash'],
-    ['E NATURAIS', 0, '#2EAF68', 'leaf'],
+    ['A1 ELEVADO', sumTodayPayloadField('a1'), '#3478E5', 'water'], ['A2 SOLO', sumTodayPayloadField('a2'), '#249DB5', 'water-outline'],
+    ['B MÓVEIS', sumTodayPayloadField('b'), '#E58A19', 'cube'], ['C FIXOS', sumTodayPayloadField('c'), '#8651E8', 'pin'],
+    ['D1 PNEUS', sumTodayPayloadField('d1'), '#E04444', 'radio-button-off'], ['D2 LIXO', sumTodayPayloadField('d2'), '#E04444', 'trash'],
+    ['E NATURAIS', sumTodayPayloadField('e'), '#2EAF68', 'leaf'],
   ] as const;
+  const metricFields: Record<string, string> = {
+    TRATADOS: 'imoveis_tratados',
+    'DEP. ELIMINADOS': 'depositos_eliminados',
+    TUBITOS: 'qtd_tubitos',
+    'AMOSTRA INÍCIO': 'nu_amostra_ini',
+    'AMOSTRA FIM': 'nu_amostra_fim',
+    'CARGA LARVICIDA': 'larvicida_qtd_carga',
+    'A1 ELEVADO': 'a1',
+    'A2 SOLO': 'a2',
+    'B MÓVEIS': 'b',
+    'C FIXOS': 'c',
+    'D1 PNEUS': 'd1',
+    'D2 LIXO': 'd2',
+    'E NATURAIS': 'e',
+  };
+  const getMetricEntries = (label: string) => {
+    const field = metricFields[label];
+    if (field) return todayVisits.filter(entry => numericMetricValue(entry.payload?.[field]) > 0);
+    if (label === 'VISITAS HOJE') return todayVisits;
+    if (label === 'NORMAIS') return todayVisits.filter(entry => isVisitType(entry, 'normal'));
+    if (label === 'RECUPERADAS') return todayVisits.filter(entry => isVisitType(entry, 'recuperada'));
+    if (label === 'FECHADOS') return todayVisits.filter(entry => isPendingType(entry, 'fechado'));
+    if (label === 'RECUSAS') return todayVisits.filter(entry => isPendingType(entry, 'recusa'));
+    if (label === 'INSPECIONADOS') return todayVisits.filter(isInspected);
+    return [];
+  };
+  const getMetricEntryValue = (label: string, entry: any) => {
+    const field = metricFields[label];
+    if (field) return `${label}: ${numericMetricValue(entry.payload?.[field])}`;
+    if (label === 'NORMAIS' || label === 'RECUPERADAS') return `Visita: ${entry.payload?.visita_n_r || '-'}`;
+    if (label === 'FECHADOS' || label === 'RECUSAS') return `Pendência: ${entry.payload?.pendencia || '-'}`;
+    if (label === 'INSPECIONADOS') return 'Imóvel inspecionado';
+    return `${entry.payload?.hora_visita || 'Horário não informado'}${entry.payload?.visita_n_r ? ` · ${entry.payload.visita_n_r}` : ''}`;
+  };
+  const openMetricDetails = (label: string) => {
+    setSelectedMetricLabel(label);
+    setMetricDetailsVisible(true);
+  };
+  const selectedMetricEntries = getMetricEntries(selectedMetricLabel);
   const getEntityId = (key: string, item: any) => {
     const idByEntity: Record<string, unknown> = {
       zona: item.id_zona,
@@ -593,8 +684,17 @@ const ProducaoInicio: React.FC = () => {
     if (activeDropdown === 'visita') setVisita(value);
     if (activeDropdown === 'pendencia') setPendencia(value);
     if (activeDropdown === 'imovelInspecionado') setImovelInspecionado(label);
-    if (activeDropdown === 'larvicida') setLarvicidaTipo(value);
-    if (activeDropdown === 'adulticida') setAdulticidaTipo(value);
+    if (activeDropdown === 'larvicida') {
+      setLarvicidaTipo(value);
+      if (!larvicidaTipo) {
+        setLarvicidaQtdCarga('0');
+        setLarvicidaQtdDepositos('0');
+      }
+    }
+    if (activeDropdown === 'adulticida') {
+      setAdulticidaTipo(value);
+      if (!adulticidaTipo) setAdulticidaQtdCarga('0');
+    }
     if (activeDropdown === 'quarteirao') {
       const quarteirao = quarteiroes.find(item => String(item.id_quadra ?? item.id_quarteirao ?? item.id) === value);
       if (quarteirao) { setSelected(quarteirao); setSelectedFace(null); setSelectedImovel(null); }
@@ -634,9 +734,7 @@ const ProducaoInicio: React.FC = () => {
       <View style={styles.metricsGrid}>
         {metrics.map(([label, value, icon, color]) => {
           const content = <><View><Text style={[styles.metricLabel, { color: colors.textSecondary }]}>{label}</Text><Text style={[styles.metricValue, { color: colors.text }]}>{value}</Text></View><Ionicons name={icon as any} size={29} color={color} /></>;
-          return label === 'VISITAS HOJE'
-            ? <TouchableOpacity key={label} accessibilityRole="button" onPress={() => setVisitsModalVisible(true)} style={[styles.metricCard, { backgroundColor: colors.card, borderColor: colors.border }]}>{content}</TouchableOpacity>
-            : <View key={label} style={[styles.metricCard, { backgroundColor: colors.card, borderColor: colors.border }]}>{content}</View>;
+          return <TouchableOpacity key={label} accessibilityRole="button" activeOpacity={0.75} onPress={() => openMetricDetails(label)} style={[styles.metricCard, { backgroundColor: colors.card, borderColor: colors.border }]}>{content}</TouchableOpacity>;
         })}
       </View>
 
@@ -653,27 +751,29 @@ const ProducaoInicio: React.FC = () => {
 
       <View style={[styles.section, { backgroundColor: colors.card, borderColor: colors.border }]}>
         <View style={[styles.sectionHeader, { borderBottomColor: colors.border }]}><Ionicons name="pie-chart" size={18} color={colors.text} /><Text style={[styles.sectionTitle, { color: colors.text }]}>Resumo de depósitos</Text></View>
-        <View style={styles.metricsGrid}>{deposits.map(([label, value, color, icon]) => <View key={label} style={[styles.metricCard, styles.depositCard, { backgroundColor: colors.card, borderColor: colors.border }]}><View><Text style={[styles.metricLabel, { color: colors.textSecondary }]}>{label}</Text><Text style={[styles.metricValue, { color: colors.text }]}>{value}</Text></View><Ionicons name={icon as any} size={29} color={color} /></View>)}</View>
+        <View style={styles.metricsGrid}>{deposits.map(([label, value, color, icon]) => <TouchableOpacity key={label} accessibilityRole="button" activeOpacity={0.75} onPress={() => openMetricDetails(label)} style={[styles.metricCard, styles.depositCard, { backgroundColor: colors.card, borderColor: colors.border }]}><View><Text style={[styles.metricLabel, { color: colors.textSecondary }]}>{label}</Text><Text style={[styles.metricValue, { color: colors.text }]}>{value}</Text></View><Ionicons name={icon as any} size={29} color={color} /></TouchableOpacity>)}</View>
       </View>
 
-      <Modal visible={visitsModalVisible} transparent animationType="fade" onRequestClose={() => setVisitsModalVisible(false)}>
+      <Modal visible={metricDetailsVisible} transparent animationType="fade" onRequestClose={() => setMetricDetailsVisible(false)}>
         <View style={styles.dropdownOverlay}>
           <View style={[styles.dropdownModal, styles.visitsModal, { backgroundColor: colors.card }]}>
             <View style={styles.dropdownHeader}>
-              <Text style={[styles.dropdownTitle, { color: colors.text }]}>Visitas feitas hoje</Text>
-              <TouchableOpacity onPress={() => setVisitsModalVisible(false)}><Ionicons name="close" size={22} color={colors.text} /></TouchableOpacity>
+              <Text style={[styles.dropdownTitle, { color: colors.text }]}>{selectedMetricLabel === 'VISITAS HOJE' ? 'Visitas feitas hoje' : `Casas · ${selectedMetricLabel}`}</Text>
+              <TouchableOpacity onPress={() => setMetricDetailsVisible(false)}><Ionicons name="close" size={22} color={colors.text} /></TouchableOpacity>
             </View>
             <ScrollView keyboardShouldPersistTaps="handled">
-              {todayVisits.length === 0
-                ? <Text style={[styles.dropdownEmpty, { color: colors.textSecondary }]}>Nenhuma visita registrada hoje.</Text>
-                : todayVisits.map(entry => {
+              {selectedMetricEntries.length === 0
+                ? <Text style={[styles.dropdownEmpty, { color: colors.textSecondary }]}>Nenhuma casa encontrada para este indicador hoje.</Text>
+                : selectedMetricEntries.map(entry => {
                   const payload = entry.payload || {};
                   const property = imoveis.find(item => String(item.id_imovel ?? item.id) === String(payload.id_imovel ?? ''));
+                  const face = faces.find(item => String(item.id_face ?? item.id) === String(payload.id_face ?? ''));
                   return <View key={entry.id} style={[styles.visitItem, { borderBottomColor: colors.border }]}>
                     <View style={styles.visitDetails}>
-                      <Text style={[styles.visitTitle, { color: colors.text }]}>{entry.cultura || 'Visita'}{entry.safra ? ` · ${entry.safra}` : ''}</Text>
-                      <Text style={[styles.visitText, { color: colors.textSecondary }]}>{entry.quarteiraoNome}{property ? ` · ${formatImovelLabel(property)}` : payload.id_imovel ? ` · Imóvel #${payload.id_imovel}` : ''}</Text>
-                      <Text style={[styles.visitText, { color: colors.textSecondary }]}>{payload.hora_visita || 'Horário não informado'}{payload.visita_n_r ? ` · ${payload.visita_n_r}` : ''}</Text>
+                      <Text style={[styles.visitTitle, { color: colors.text }]}>{property ? formatImovelLabel(property) : payload.id_imovel ? `Imóvel #${payload.id_imovel}` : 'Imóvel não vinculado'}</Text>
+                      <Text style={[styles.visitText, { color: colors.textSecondary }]}>{entry.quarteiraoNome || 'Quarteirão não informado'}{face ? ` · Face ${face.numero_face ?? payload.id_face}` : payload.id_face ? ` · Face #${payload.id_face}` : ''}</Text>
+                      <Text style={[styles.visitText, { color: colors.textSecondary }]}>{entry.cultura || 'Visita'}{entry.safra ? ` · ${entry.safra}` : ''} · ${isoDateToDisplay(payload.data_atividade || entry.createdAt)}</Text>
+                      <Text style={[styles.visitText, { color: colors.primary }]}>{getMetricEntryValue(selectedMetricLabel, entry)}</Text>
                     </View>
                     <TouchableOpacity style={styles.editVisitButton} onPress={() => openVisitForEdit(entry)}>
                       <Ionicons name="create-outline" size={17} color={colors.primary} /><Text style={[styles.editVisitText, { color: colors.primary }]}>Editar</Text>
@@ -738,15 +838,15 @@ const ProducaoInicio: React.FC = () => {
                     <Text style={styles.treatmentProductTitle}>Larvicida</Text>
                     <View style={styles.treatmentFields}>
                       <View style={[styles.treatmentField, styles.treatmentSelectField]}><Text style={styles.treatmentLabel}>Larvicida Tipo</Text><TouchableOpacity style={styles.treatmentSelect} onPress={() => openDropdown('larvicida')}><Text style={styles.selectValue} numberOfLines={1}>{larvicidaTipo || 'Selecione'}</Text><Ionicons name="chevron-down" size={18} color={colors.primary} /></TouchableOpacity></View>
-                      <View style={styles.treatmentField}><Text style={styles.treatmentLabel}>Qtd Carga</Text><TextInput style={styles.treatmentInput} value={larvicidaQtdCarga} onChangeText={setLarvicidaQtdCarga} keyboardType="numeric" /></View>
-                      <View style={styles.treatmentField}><Text style={styles.treatmentLabel}>Qtd Depo. trat.</Text><TextInput style={styles.treatmentInput} value={larvicidaQtdDepositos} onChangeText={setLarvicidaQtdDepositos} keyboardType="numeric" /></View>
+                      <View style={styles.treatmentField}><Text style={styles.treatmentLabel}>Qtd Carga</Text><TextInput style={[styles.treatmentInput, !larvicidaTipo && styles.treatmentInputDisabled]} value={larvicidaTipo ? larvicidaQtdCarga : '0'} onChangeText={setLarvicidaQtdCarga} keyboardType="numeric" editable={Boolean(larvicidaTipo)} /></View>
+                      <View style={styles.treatmentField}><Text style={styles.treatmentLabel}>Qtd Depo. trat.</Text><TextInput style={[styles.treatmentInput, !larvicidaTipo && styles.treatmentInputDisabled]} value={larvicidaTipo ? larvicidaQtdDepositos : '0'} onChangeText={setLarvicidaQtdDepositos} keyboardType="numeric" editable={Boolean(larvicidaTipo)} /></View>
                     </View>
                   </View>
                   <View style={styles.treatmentProductGroup}>
                     <Text style={styles.treatmentProductTitle}>Adulticida</Text>
                     <View style={styles.treatmentFields}>
                       <View style={[styles.treatmentField, styles.treatmentSelectField]}><Text style={styles.treatmentLabel}>Adulticida Tipo</Text><TouchableOpacity style={styles.treatmentSelect} onPress={() => openDropdown('adulticida')}><Text style={styles.selectValue} numberOfLines={1}>{adulticidaTipo || 'Selecione'}</Text><Ionicons name="chevron-down" size={18} color={colors.primary} /></TouchableOpacity></View>
-                      <View style={styles.treatmentField}><Text style={styles.treatmentLabel}>Qtd Carga</Text><TextInput style={styles.treatmentInput} value={adulticidaQtdCarga} onChangeText={setAdulticidaQtdCarga} keyboardType="numeric" /></View>
+                      <View style={styles.treatmentField}><Text style={styles.treatmentLabel}>Qtd Carga</Text><TextInput style={[styles.treatmentInput, !adulticidaTipo && styles.treatmentInputDisabled]} value={adulticidaTipo ? adulticidaQtdCarga : '0'} onChangeText={setAdulticidaQtdCarga} keyboardType="numeric" editable={Boolean(adulticidaTipo)} /></View>
                     </View>
                   </View>
                 </View>
@@ -839,6 +939,7 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) => StyleShe
   treatmentSelectField: { flex: 2, minWidth: 180 },
   treatmentLabel: { color: colors.textSecondary, fontSize: 12, marginBottom: 5 },
   treatmentInput: { height: 34, backgroundColor: colors.input, borderWidth: 1, borderColor: colors.border, borderRadius: 5, paddingHorizontal: 9, color: colors.primary, fontSize: 14, fontWeight: '600' },
+  treatmentInputDisabled: { opacity: 0.5 },
   treatmentSelect: { height: 34, backgroundColor: colors.input, borderWidth: 1, borderColor: colors.border, borderRadius: 5, paddingHorizontal: 7, flexDirection: 'row', alignItems: 'center' },
   treatmentProductsRow: { flexDirection: 'row', flexWrap: 'wrap', borderWidth: 1, borderColor: '#D7C8F2' },
   treatmentProductGroup: { flex: 1, minWidth: 300, padding: 6, gap: 4 },

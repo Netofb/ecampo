@@ -329,15 +329,15 @@ const CadastroImovel: React.FC = () => {
       
       <View style={[styles.header, { backgroundColor: colors.card, borderBottomColor: colors.border }]}>
         <TouchableOpacity style={styles.backButton} hitSlop={8} onPress={() => navigation.goBack()}>
-          <Text style={[styles.backIcon, { color: colors.text }]}>←</Text>
+          <Ionicons name="arrow-back" size={24} color={colors.text} />
         </TouchableOpacity>
-        <Text style={[styles.headerTitle, { color: colors.text }]}>🏢 Imóveis</Text>
+        <Text style={[styles.headerTitle, { color: colors.text }]}>Imóveis</Text>
         <View style={styles.headerRight} />
       </View>
 
       <View style={[styles.searchContainer, { backgroundColor: colors.card, borderBottomColor: colors.border }]}>
         <View style={[styles.searchInputContainer, { backgroundColor: isDark ? colors.input : '#F5F5F7' }]}>
-          <Text style={styles.searchIcon}>🔍</Text>
+          <Ionicons name="search" size={18} color={colors.textSecondary} style={styles.searchIcon} />
           <TextInput
             style={[styles.searchInput, { color: colors.text }]}
             placeholder="Buscar..."
@@ -351,7 +351,7 @@ const CadastroImovel: React.FC = () => {
       <View style={[styles.controls, { backgroundColor: colors.card, borderBottomColor: colors.border }]}>
         <View style={styles.controlsLeft}>
           <TouchableOpacity style={[styles.newButton, { backgroundColor: colors.primary }]} onPress={abrirModalCadastro}>
-            <Text style={styles.plusIcon}>➕</Text>
+            <Ionicons name="add" size={20} color="#FFFFFF" style={styles.plusIcon} />
             <Text style={styles.newButtonText}>Novo Imóvel</Text>
           </TouchableOpacity>
         </View>
@@ -360,12 +360,12 @@ const CadastroImovel: React.FC = () => {
 
       {loading && imoveis.length === 0 ? (
         <View style={styles.loadingContainer}>
-          <Text style={styles.loadingIcon}>⏳</Text>
+          <Ionicons name="hourglass-outline" size={48} color={colors.textSecondary} style={styles.loadingIcon} />
           <Text style={[styles.loadingText, { color: colors.textSecondary }]}>Carregando imóveis...</Text>
         </View>
       ) : imoveisFiltrados.length === 0 ? (
         <View style={styles.emptyContainer}>
-          <Text style={styles.emptyIcon}>🔍</Text>
+          <Ionicons name="search" size={64} color="#ccc" style={styles.emptyIcon} />
           <Text style={[styles.emptyText, { color: colors.textSecondary }]}>
             {busca ? 'Nenhum imóvel encontrado' : 'Nenhum imóvel cadastrado'}
           </Text>

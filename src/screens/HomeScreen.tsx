@@ -58,6 +58,16 @@ interface MenuItem {
   dropdownItems?: DropdownItem[];
 }
 
+interface DailyVisit {
+  date: string;
+  count: number;
+}
+
+interface ActivitySummary {
+  activity: string;
+  count: number;
+}
+
 function formatSyncDate(value: string | null) {
   if (!value) return 'Nunca sincronizado';
   const date = new Date(value);
@@ -76,15 +86,24 @@ const HomeScreen: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [activeDropdown, setActiveDropdown] = useState<number | null>(null);
   const [cards, setCards] = useState<CardData[]>([]);
+  const [visitsByDay, setVisitsByDay] = useState<DailyVisit[]>([]);
+  const [activitiesByType, setActivitiesByType] = useState<ActivitySummary[]>([]);
+  const [statsLoading, setStatsLoading] = useState(true);
+  const [statsError, setStatsError] = useState('');
   const [syncStatus, setSyncStatus] = useState({ pending: 0, conflicts: 0, lastSync: null as string | null });
   const [syncing, setSyncing] = useState(false);
   const [syncModalVisible, setSyncModalVisible] = useState(false);
   const [syncModalData, setSyncModalData] = useState({ pushedSuccess: 0, pulled: 0, pushedConflicts: 0, pushedErrors: 0 });
   const autoSyncInProgress = useRef(false);
   const manualSyncInProgress = useRef(false);
+  const statsRequestInProgress = useRef(false);
   const previousNetworkState = useRef<boolean | null>(null);
   const hasSeenNetworkState = useRef(false);
   const profilePhotoUri = /^(https?:\/\/|data:image\/|file:\/\/)/i.test(userPhoto) ? userPhoto : '';
+  const maxVisits = Math.max(0, ...visitsByDay.map(day => day.count));
+  const chartScaleMax = Math.max(4, Math.ceil(maxVisits / 4) * 4);
+  const chartScale = [4, 3, 2, 1, 0].map(step => Math.round(chartScaleMax * step / 4));
+  const maxActivityCount = Math.max(0, ...activitiesByType.map(activity => activity.count));
 
 
     // Itens do menu lateral com navegação
@@ -176,6 +195,7 @@ const HomeScreen: React.FC = () => {
   useEffect(() => {
     const unsubscribe = navigation.addListener('focus', () => {
       void refreshProfilePhoto();
+      void loadStats();
     });
     return unsubscribe;
   }, [navigation]);
@@ -183,7 +203,7 @@ const HomeScreen: React.FC = () => {
   useEffect(() => {
     loadUserData();
     loadSyncStatus();
-    setTimeout(() => loadStats(), 100);
+    void loadStats();
   }, []);
 
   useEffect(() => {
@@ -235,6 +255,7 @@ const HomeScreen: React.FC = () => {
       setSyncModalVisible(true);
 
       await loadSyncStatus();
+      await loadStats();
     } catch (error: any) {
       Alert.alert('Erro', error?.message ?? 'Falha na sincronização');
     } finally {
@@ -267,6 +288,10 @@ const HomeScreen: React.FC = () => {
   };
 
   const loadStats = async () => {
+    if (statsRequestInProgress.current) return;
+    statsRequestInProgress.current = true;
+    setStatsLoading(true);
+    setStatsError('');
     try {
       const apiUrl = getApiUrlForDisplay();
       const response = await fetch(`${apiUrl}/stats`, {
@@ -276,7 +301,6 @@ const HomeScreen: React.FC = () => {
       if (!response.ok) throw new Error('Erro ao carregar estatísticas');
       
       const data = await response.json();
-
       setCards([
         {
           id: 1,
@@ -307,8 +331,20 @@ const HomeScreen: React.FC = () => {
           color: colors.location,
         },
       ]);
+
+      if (!Array.isArray(data.visitasPorDia) || !Array.isArray(data.atividadesPorTipo)) {
+        setStatsError('O backend precisa ser atualizado para fornecer os dados reais dos gráficos.');
+        return;
+      }
+
+      setVisitsByDay(data.visitasPorDia);
+      setActivitiesByType(data.atividadesPorTipo);
     } catch (error) {
-      // Silently fail
+      console.error('Erro ao carregar estatísticas da página inicial:', error);
+      setStatsError(error instanceof Error ? error.message : 'Não foi possível carregar os gráficos.');
+    } finally {
+      statsRequestInProgress.current = false;
+      setStatsLoading(false);
     }
   };
 
@@ -372,7 +408,7 @@ const HomeScreen: React.FC = () => {
           {/* Logo (Centro) */}
           <View style={styles.logoContainer}>
             <Image 
-              source={require('../../assets/logoEcampo.png')}
+              source={require('../../assets/eCampo_sem_fundo.png')}
               style={styles.LogoEcampo}
             /> 
           </View>
@@ -509,24 +545,56 @@ const HomeScreen: React.FC = () => {
 
             <View style={styles.dashboardColumns}>
               <View style={[styles.chartPanel, { backgroundColor: colors.card, borderColor: colors.border }]}>
-                <Text style={[styles.chartTitle, { color: colors.text }]}>Visitas Realizadas nos Últimos 7 Dias</Text>
-                <View style={styles.chartLegend}><View style={styles.legendLine} /><Text style={[styles.legendText, { color: colors.textSecondary }]}>Visitas de Imóveis</Text></View>
+                <Text style={[styles.chartTitle, { color: colors.text }]}>Visitas de imóveis - últimos 7 dias</Text>
+                <View style={styles.chartLegend}><View style={[styles.legendBar, { backgroundColor: colors.primary }]} /><Text style={[styles.legendText, { color: colors.textSecondary }]}>Visitas registradas</Text></View>
                 <View style={styles.chartArea}>
-                  <View style={styles.chartYAxis}><Text style={styles.axisText}>1</Text><Text style={styles.axisText}>0</Text><Text style={styles.axisText}>0</Text><Text style={styles.axisText}>0</Text><Text style={styles.axisText}>0</Text></View>
+                  <View style={styles.chartYAxis}>{chartScale.map((value, index) => <Text key={index} style={[styles.axisText, { color: colors.textSecondary }]}>{value}</Text>)}</View>
                   <View style={styles.chartPlot}>
-                    {[0, 1, 2, 3, 4].map(row => <View key={row} style={styles.chartGridLine} />)}
-                    <View style={styles.chartBaseline} />
-                    <View style={styles.chartPoints}>{Array.from({ length: 7 }).map((_, index) => <View key={index} style={styles.chartPoint} />)}</View>
-                    <View style={styles.chartLabels}>{['09/SEP', '10/SEP', '11/SEP', '12/SEP', '13/SEP', '14/SEP', '15/SEP'].map(label => <Text key={label} style={styles.axisText}>{label}</Text>)}</View>
+                    {[0, 1, 2, 3, 4].map(row => <View key={row} style={[styles.chartGridLine, { top: `${row * 25}%` }]} />)}
+                    {statsLoading ? (
+                      <View style={styles.chartMessage}><ActivityIndicator color={colors.primary} /></View>
+                    ) : statsError ? (
+                      <View style={styles.chartMessage}><Text style={[styles.emptyChartText, { color: colors.textSecondary }]}>{statsError}</Text></View>
+                    ) : (
+                      <View style={styles.chartBars}>
+                        {visitsByDay.map(day => (
+                          <View key={day.date} style={styles.chartBarColumn}>
+                            <View style={styles.chartBarTrack}>
+                              <View style={[styles.chartBar, { height: `${maxVisits ? (day.count / chartScaleMax) * 100 : 0}%`, backgroundColor: colors.primary }]} />
+                            </View>
+                            <Text style={[styles.chartDate, { color: colors.textSecondary }]}>{`${day.date.slice(8, 10)}/${day.date.slice(5, 7)}`}</Text>
+                          </View>
+                        ))}
+                      </View>
+                    )}
                   </View>
                 </View>
                 <Text style={[styles.axisCaption, { color: colors.textSecondary }]}>Data</Text>
               </View>
 
               <View style={[styles.summaryPanel, { backgroundColor: colors.card, borderColor: colors.border }]}>
-                <Text style={[styles.chartTitle, { color: colors.text }]}>Resumo por dia</Text>
-                <View style={styles.summarySpace} />
-                <View style={styles.summaryLegend}>{['09/SEP', '10/SEP', '11/SEP', '12/SEP', '13/SEP', '14/SEP', '15/SEP'].map((label, index) => <View key={label} style={styles.summaryItem}><View style={[styles.summarySwatch, { backgroundColor: ['#9FD4F5', '#FFD9A1', '#FF9FA5', '#A9E3E2', '#BDF2B5', '#D9B3E2', '#B9AEF2'][index] }]} /><Text style={[styles.summaryText, { color: colors.textSecondary }]}>{label}</Text></View>)}</View>
+                <Text style={[styles.chartTitle, { color: colors.text }]}>Atividades por tipo - últimos 7 dias</Text>
+                {statsLoading ? (
+                  <View style={styles.summaryMessage}><ActivityIndicator color={colors.primary} /></View>
+                ) : statsError ? (
+                  <View style={styles.summaryMessage}><Text style={[styles.emptyChartText, { color: colors.textSecondary }]}>{statsError}</Text></View>
+                ) : activitiesByType.length === 0 ? (
+                  <View style={styles.summaryMessage}><Text style={[styles.emptyChartText, { color: colors.textSecondary }]}>Nenhuma atividade registrada no período.</Text></View>
+                ) : (
+                  <View style={styles.activitySummary}>
+                    {activitiesByType.map((activity, index) => (
+                      <View key={activity.activity} style={styles.activitySummaryItem}>
+                        <View style={styles.activitySummaryLabelRow}>
+                          <Text numberOfLines={1} style={[styles.activitySummaryLabel, { color: colors.text }]}>{activity.activity}</Text>
+                          <Text style={[styles.activitySummaryCount, { color: colors.textSecondary }]}>{activity.count}</Text>
+                        </View>
+                        <View style={[styles.activityBarTrack, { backgroundColor: colors.border }]}>
+                          <View style={[styles.activityBar, { width: `${maxActivityCount ? (activity.count / maxActivityCount) * 100 : 0}%`, backgroundColor: ['#4BC1C2', '#6B9EE8', '#F3A64A', '#8FBD65', '#B17CC6'][index % 5] }]} />
+                        </View>
+                      </View>
+                    ))}
+                  </View>
+                )}
               </View>
             </View>
             
@@ -577,8 +645,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   LogoEcampo: {
-    height: 40,
-    width: 40,
+    height: 50,
+    width: 50,
   },
   syncButton: {
     padding: 8,
@@ -863,23 +931,29 @@ const styles = StyleSheet.create({
   summaryPanel: { flexGrow: 1, flexShrink: 1, flexBasis: 260, minHeight: 420, borderWidth: 1, borderRadius: 7, padding: 22 },
   chartTitle: { fontSize: 16, fontWeight: '800', textAlign: 'center', marginBottom: 18 },
   chartLegend: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, marginBottom: 8 },
-  legendLine: { width: 50, height: 13, borderWidth: 3, borderColor: '#4BC1C2', backgroundColor: '#D9F2F2' },
+  legendBar: { width: 18, height: 13, borderRadius: 3 },
   legendText: { fontSize: 13 },
   chartArea: { flex: 1, flexDirection: 'row', minHeight: 270 },
   chartYAxis: { width: 24, justifyContent: 'space-between', paddingBottom: 25, alignItems: 'flex-end' },
   axisText: { color: '#68727D', fontSize: 11 },
-  chartPlot: { flex: 1, marginLeft: 8, position: 'relative', justifyContent: 'space-between', borderLeftWidth: 1, borderBottomWidth: 1, borderColor: '#D7DCE1' },
-  chartGridLine: { height: 1, backgroundColor: '#E1E4E7', width: '100%' },
-  chartBaseline: { position: 'absolute', bottom: 25, left: 0, right: 0, height: 3, backgroundColor: '#4BC1C2' },
-  chartPoints: { position: 'absolute', bottom: 21, left: 0, right: 0, flexDirection: 'row', justifyContent: 'space-between' },
-  chartPoint: { width: 12, height: 12, borderRadius: 6, borderWidth: 2, borderColor: '#4BC1C2', backgroundColor: '#fff' },
-  chartLabels: { position: 'absolute', bottom: 0, left: -5, right: -5, flexDirection: 'row', justifyContent: 'space-between' },
+  chartPlot: { flex: 1, marginLeft: 8, position: 'relative', borderLeftWidth: 1, borderBottomWidth: 1, borderColor: '#D7DCE1' },
+  chartGridLine: { position: 'absolute', left: 0, right: 0, height: 1, backgroundColor: '#E1E4E7' },
+  chartBars: { position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, flexDirection: 'row' },
+  chartBarColumn: { flex: 1, alignItems: 'center' },
+  chartBarTrack: { flex: 1, width: '100%', alignItems: 'center', justifyContent: 'flex-end' },
+  chartBar: { width: '52%', borderTopLeftRadius: 4, borderTopRightRadius: 4 },
+  chartDate: { fontSize: 10, height: 24, textAlign: 'center' },
+  chartMessage: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center', padding: 12 },
+  emptyChartText: { fontSize: 13, textAlign: 'center' },
   axisCaption: { textAlign: 'center', fontSize: 12, marginTop: 4 },
-  summarySpace: { flex: 1 },
-  summaryLegend: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 10, paddingBottom: 28 },
-  summaryItem: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  summarySwatch: { width: 17, height: 12 },
-  summaryText: { fontSize: 12 },
+  summaryMessage: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 12 },
+  activitySummary: { flex: 1, justifyContent: 'center', gap: 18 },
+  activitySummaryItem: { gap: 7 },
+  activitySummaryLabelRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  activitySummaryLabel: { flex: 1, fontSize: 13, fontWeight: '600' },
+  activitySummaryCount: { fontSize: 13, fontWeight: '700' },
+  activityBarTrack: { height: 10, borderRadius: 5, overflow: 'hidden' },
+  activityBar: { height: '100%', borderRadius: 5 },
 
   spacer: {
     height: 100,
