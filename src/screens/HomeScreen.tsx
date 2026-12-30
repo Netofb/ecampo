@@ -397,13 +397,20 @@ const HomeScreen: React.FC = () => {
           backgroundColor: colors.card,
           borderBottomColor: colors.border,
         }]}>
-          {/* Menu Hamburguer (Esquerda) */}
-          <TouchableOpacity
-            style={styles.menuButton}
-            onPress={() => setMenuOpen(!menuOpen)}
-          >
-            <Ionicons name={menuOpen ? 'close' : 'menu'} size={24} color={colors.text} />
-          </TouchableOpacity>
+          <View style={styles.headerLeft}>
+            <TouchableOpacity
+              style={styles.menuButton}
+              onPress={() => setMenuOpen(!menuOpen)}
+            >
+              <Ionicons name={menuOpen ? 'close' : 'menu'} size={24} color={colors.text} />
+            </TouchableOpacity>
+            <Image
+              source={require('../../assets/logos_prefeituras/APICUM.png')}
+              style={styles.prefeituraLogo}
+              resizeMode="contain"
+              accessibilityLabel="Prefeitura de Apicum-Açu"
+            />
+          </View>
 
           {/* Logo (Centro) */}
           <View style={styles.logoContainer}>
@@ -630,12 +637,23 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 16,
+    paddingHorizontal: 20,
     paddingVertical: 8,
     borderBottomWidth: 1,
+    gap: 2,
   },
   menuButton: {
     padding: 8,
+  },
+  headerLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+  },
+  prefeituraLogo: {
+    width: 200,
+    height: 40,
+    marginLeft: 10,
   },
   menuIcon: {
     fontSize: 24,
@@ -923,7 +941,7 @@ const styles = StyleSheet.create({
     elevation: 3,
   },
   dashboardCardText: { flex: 1, paddingRight: 8 },
-  dashboardCardTitle: { fontSize: 15, fontWeight: '800', lineHeight: 21, textTransform: 'uppercase' },
+  dashboardCardTitle: { fontSize: 10, fontWeight: '800', lineHeight: 15, textTransform: 'uppercase' },
   dashboardCardValue: { fontSize: 30, fontWeight: '800', marginTop: 3 },
   dashboardIcon: { width: 60, height: 60, borderRadius: 30, justifyContent: 'center', alignItems: 'center' },
   dashboardColumns: { flexDirection: 'row', flexWrap: 'wrap', gap: 18, width: '100%' },
